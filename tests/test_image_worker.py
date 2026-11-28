@@ -1,0 +1,239 @@
+import logging
+import threading
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from image_pipeline import CanhotoResult
+from image_pipeline.date_area import DateArea
+from ui.workers.images import ImageWorker
+
+UPRIGHT = np.zeros((40, 60, 3), np.uint8)
+STRIP = np.ones((20, 60, 3), np.uint8)
+AREA = np.arange(10 * 50 * 3, dtype=np.uint8).reshape(10, 50, 3)
+
+
+class FakePipeline:
+    """process() and date_area() scripted per file name; an Exception is raised."""
+
+    def __init__(self, results: dict | None = None, boxes: dict | None = None):
+        self.results = results or {}
+        self.boxes = boxes or {}
+        self.processed: list[tuple[str, bool]] = []
+        self.dated: list[str] = []
+        self._current = None
+
+    def process(self, path, use_ocr=True):
+        name = Path(path).name
+        self.processed.append((name, use_ocr))
+        self._current = name
+        result = self.results.get(name, CanhotoResult(Path(path), nfe=1, upright=UPRIGHT, strip=STRIP,
+                                                      receipt_area=AREA))
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    def date_area(self, area):
+        self.dated.append(self._current)
+        box = self.boxes.get(self._current, (10, 30))
+        if box is None:
+            return DateArea(area, anchored=False)
+        return DateArea(area[:, box[0]:box[1]], anchored=True, bounds=box)
+
+
+class Recorder:
+    def __init__(self):
+        self.ready: list[tuple[str, object]] = []
+
+    def __call__(self, name, prepared):
+        self.ready.append((name, prepared))
+
+    @property
+    def names(self):
+        return [name for name, _ in self.ready]
+
+
+def make(fake: FakePipeline, rec: Recorder, cache_size: int = 30, after=None) -> ImageWorker:
+    return ImageWorker(
+        after_fn=after or (lambda _delay, fn, *args: fn(*args)), on_ready=rec,
+        process=fake.process, find_date=fake.date_area, cache_size=cache_size,
+    )
+
+
+def drain(worker: ImageWorker) -> None:
+    while worker.process_next():
+        pass
+
+
+def item(name: str, box=None) -> tuple[str, Path, tuple[int, int] | None]:
+    return name, Path("entrada") / name, box
+
+
+class TestOrder:
+    def test_neighbors_are_prepared_in_order_after_the_open_photo(self):
+        fake, rec = FakePipeline(), Recorder()
+        worker = make(fake, rec)
+        worker.prefetch([item("b.jpg"), item("c.jpg")])
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        assert rec.names == ["a.jpg", "b.jpg", "c.jpg"]
+
+    def test_a_photo_already_waiting_is_not_queued_twice(self):
+        fake, rec = FakePipeline(), Recorder()
+        worker = make(fake, rec)
+        worker.prefetch([item("a.jpg"), item("b.jpg"), item("a.jpg")])
+        drain(worker)
+        assert rec.names == ["a.jpg", "b.jpg"]
+
+    def test_the_photo_is_read_again_without_ocr(self):
+        """Only the images are used: the number and the date stay those of the review (#41)."""
+        fake, rec = FakePipeline(), Recorder()
+        worker = make(fake, rec)
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        assert fake.processed == [("a.jpg", False)]
+
+
+class TestImages:
+    def test_a_photo_with_qr_gets_its_strip_receipt_area_and_date_box(self):
+        fake, rec = FakePipeline(boxes={"a.jpg": (10, 30)}), Recorder()
+        worker = make(fake, rec)
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        prepared = rec.ready[0][1]
+        assert prepared.upright is UPRIGHT and prepared.strip is STRIP and prepared.receipt_area is AREA
+        assert np.array_equal(prepared.date, AREA[:, 10:30])
+        assert prepared.date_box == (10, 30) and prepared.error is None
+
+    def test_a_saved_date_box_is_cut_again_without_looking_for_it(self):
+        fake, rec = FakePipeline(), Recorder()
+        worker = make(fake, rec)
+        worker.prepare(*item("a.jpg", box=(5, 25)))
+        drain(worker)
+        prepared = rec.ready[0][1]
+        assert fake.dated == []
+        assert np.array_equal(prepared.date, AREA[:, 5:25]) and prepared.date_box == (5, 25)
+
+    def test_without_the_date_box_the_whole_receipt_area_is_shown(self):
+        fake, rec = FakePipeline(boxes={"a.jpg": None}), Recorder()
+        worker = make(fake, rec)
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        prepared = rec.ready[0][1]
+        assert prepared.date is AREA and prepared.date_box is None
+
+    def test_a_photo_without_qr_has_only_the_whole_photo(self):
+        fake = FakePipeline({"a.jpg": CanhotoResult(Path("a.jpg"), upright=UPRIGHT)})
+        rec = Recorder()
+        worker = make(fake, rec)
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        prepared = rec.ready[0][1]
+        assert prepared.upright is UPRIGHT
+        assert prepared.strip is None and prepared.receipt_area is None and prepared.date is None
+        assert fake.dated == []
+
+
+class TestFailures:
+    def test_a_photo_that_does_not_open_says_why(self):
+        fake = FakePipeline({"a.jpg": CanhotoResult(Path("a.jpg"), error="O arquivo não é uma imagem.")})
+        rec = Recorder()
+        worker = make(fake, rec)
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        prepared = rec.ready[0][1]
+        assert prepared.error == "O arquivo não é uma imagem." and prepared.upright is None
+
+    def test_a_photo_that_breaks_the_pipeline_is_reported_and_the_rest_is_prepared(self, caplog):
+        fake, rec = FakePipeline({"a.jpg": RuntimeError("boom")}), Recorder()
+        worker = make(fake, rec)
+        worker.prefetch([item("a.jpg"), item("b.jpg")])
+        with caplog.at_level(logging.ERROR):
+            drain(worker)
+        assert rec.names == ["a.jpg", "b.jpg"]
+        assert rec.ready[0][1].error and rec.ready[1][1].error is None
+        assert "a.jpg" in caplog.text
+
+
+class TestCache:
+    def test_a_prepared_photo_is_kept_in_memory(self):
+        fake, rec = FakePipeline(), Recorder()
+        worker = make(fake, rec)
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        assert worker.cached("a.jpg") is rec.ready[0][1]
+        assert worker.cached("b.jpg") is None
+
+    def test_opening_a_kept_photo_again_does_not_read_it_again(self):
+        fake, rec = FakePipeline(), Recorder()
+        worker = make(fake, rec)
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        worker.prepare(*item("a.jpg"))
+        worker.prefetch([item("a.jpg")])
+        drain(worker)
+        assert fake.processed == [("a.jpg", False)]
+        assert rec.names == ["a.jpg", "a.jpg"]
+
+    def test_only_the_latest_photos_are_kept(self):
+        fake, rec = FakePipeline(), Recorder()
+        worker = make(fake, rec, cache_size=2)
+        worker.prefetch([item("a.jpg"), item("b.jpg"), item("c.jpg")])
+        drain(worker)
+        assert worker.cached("a.jpg") is None
+        assert worker.cached("b.jpg") is not None and worker.cached("c.jpg") is not None
+
+    def test_forget_drops_a_photo_whose_file_changed(self):
+        fake, rec = FakePipeline(), Recorder()
+        worker = make(fake, rec)
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        worker.forget("a.jpg")
+        assert worker.cached("a.jpg") is None
+
+
+class TestStop:
+    def test_a_stopped_worker_prepares_nothing_more(self):
+        fake, rec = FakePipeline(), Recorder()
+        worker = make(fake, rec)
+        worker.prefetch([item("a.jpg")])
+        worker.stop()
+        assert worker.process_next() is False
+        assert fake.processed == [] and rec.ready == []
+
+    @pytest.mark.parametrize("cached", [False, True])
+    def test_a_callback_queued_before_stop_does_nothing_when_it_runs(self, cached):
+        queued = []
+        fake, rec = FakePipeline(), Recorder()
+        worker = make(fake, rec, after=lambda _delay, fn, *args: queued.append((fn, args)))
+        if cached:
+            worker.prepare(*item("a.jpg"))
+            worker.process_next()
+            queued.clear()
+        worker.prepare(*item("a.jpg"))
+        worker.process_next()
+        assert len(queued) == 1
+        worker.stop()
+        for fn, args in queued:
+            fn(*args)
+        assert rec.ready == []
+
+
+def test_the_thread_prepares_queued_photos_until_stopped():
+    arrived = threading.Event()
+    fake, rec = FakePipeline(), Recorder()
+
+    def on_ready(name, prepared):
+        rec(name, prepared)
+        arrived.set()
+
+    worker = ImageWorker(after_fn=lambda _delay, fn, *args: fn(*args), on_ready=on_ready,
+                         process=fake.process, find_date=fake.date_area)
+    worker.start()
+    worker.prepare(*item("a.jpg"))
+    assert arrived.wait(2)
+    worker.stop()
+    worker.join(2)
+    assert not worker.alive
+    assert rec.names == ["a.jpg"]
