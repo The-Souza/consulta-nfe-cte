@@ -39,7 +39,8 @@ class PortalWorker:
         self._check           = check
         self._queue: list[int] = []
         self._ready = threading.Condition()
-        self._stop = threading.Event()  # also given to the requests, so a stop cuts a slow one short
+        # Also given to the requests: a stop cuts the wait between retries short (not a request in flight).
+        self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     def enqueue(self, nfes: Iterable[int]) -> None:
@@ -94,6 +95,8 @@ class PortalWorker:
             # Handled per invoice: the screen lets the date be typed and the worker goes on.
             logger.exception("Could not check NF-e %s in the portal", nfe)
             info = SystemInfo("unavailable", None, datetime.now())
+        if self._stop.is_set():
+            return False  # stopped while the request ran: the screen that asked is gone
         self._after(0, self._on_result, nfe, info)
         return True
 

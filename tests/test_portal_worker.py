@@ -104,7 +104,7 @@ class TestFailures:
             drain(worker)
         assert rec.results[0][0] == 2 and rec.results[0][1].state == "unavailable"
         assert rec.results[1] == (3, found(22))
-        assert "2" in caplog.text
+        assert "NF-e 2 " in caplog.text
 
     def test_a_lost_session_is_reported_and_stops_the_worker(self):
         check, rec = FakeCheck({1: api.SessionLost()}), Recorder()
@@ -141,6 +141,23 @@ class TestStop:
         drain(worker)
         assert check.stops[0] is not None and check.stops[0].is_set()
         assert check.calls == [1] and rec.results == [] and rec.session_lost == 0
+
+
+def test_an_answer_that_arrives_after_stop_is_not_sent_to_the_screen():
+    """The screen was left while the request ran: it must not get a result."""
+    worker_box = {}
+
+    class StoppedMidway(FakeCheck):
+        def __call__(self, session, nfe, relogin, stop=None):
+            worker_box["worker"].stop()
+            return super().__call__(session, nfe, relogin, stop)
+
+    check, rec = StoppedMidway({1: found(20)}), Recorder()
+    worker = make(check, rec)
+    worker_box["worker"] = worker
+    worker.enqueue([1])
+    assert worker.process_next() is False
+    assert check.calls == [1] and rec.results == []
 
 
 def test_the_thread_checks_queued_invoices_until_stopped():
