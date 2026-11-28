@@ -173,7 +173,7 @@ consulta-nfe-cte/
 │   │   ├── frames/     # Telas: login, início, consulta, upload e fluxo antigo
 │   │   ├── widgets/    # Componentes reaproveitados
 │   │   └── workers/    # Threads: consulta, leitura, portal, imagens, renomear e enviar
-│   └── utils/          # Excel, arquivos, status e consulta de NF-e
+│   └── utils/          # Excel, arquivos, status, consulta de NF-e e resultados da consulta
 ├── tests/              # Testes (pytest), nas mesmas pastas da src/; core/ testa os módulos soltos
 ├── tools/              # Scripts de desenvolvimento (ícones, recortes de teste)
 ├── assets/             # Ícones do Lucide
