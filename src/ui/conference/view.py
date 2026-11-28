@@ -10,26 +10,29 @@ import customtkinter as ctk
 
 import local_config
 from conference import progress
-from conference.batch import Batch, Chip
+from conference.batch import Batch, Chip, neighbors
 from conference.folders import INPUT_FOLDER, WorkFolder, snapshot, work_root
-from conference.labels import chip_tone
+from conference.labels import chip_tone, panel_title, position_label
 from conference.photo import Photo
 from ui import theme
 from ui.conference.batch_bar import BatchBar
 from ui.conference.bottom_bar import BottomBar
 from ui.conference.empty_state import EmptyState
 from ui.conference.photo_list import PhotoList
+from ui.conference.photo_panel import PhotoPanel
 from ui.conference.steps import Steps
 from ui.icons import get_icon
 from ui.widgets.banner import Banner
 from ui.widgets.buttons import restore_button, show_cancel
 from ui.widgets.filter_chips import FilterChips
 from ui.widgets.topbar import make_topbar
+from ui.workers.images import ImageWorker, Prepared
 from ui.workers.load import LoadWorker
 from utils.status import Tone
 
 logger = logging.getLogger(__name__)
 
+_LIST_WIDTH = 520  # the list beside the photo panel, as in the design
 _RENDER_INTERVAL_MS = 250
 _SAVE_DELAY_MS = 500
 _PHOTO_TYPES = [("Fotos", "*.jpg *.jpeg *.png")]
@@ -92,6 +95,8 @@ class ConferenceView(ctk.CTkFrame):
         self._cancelled = False  # the last load was stopped by Cancelar
         self._chip = Chip.ALL
         self._checked: set[str] = set()  # names of the selected photos, across filters (R8)
+        self._current: str | None = None  # the photo open in the panel
+        self._images: ImageWorker | None = None  # one per work folder, stopped when it changes or on leaving
         make_topbar(self, "Upload de canhotos", user_name, on_logout, on_back=on_back)
         main = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
         main.pack(fill="both", expand=True, padx=20, pady=(18, theme.SPACE_LG))
@@ -101,19 +106,28 @@ class ConferenceView(ctk.CTkFrame):
         self.bottom = BottomBar(main, on_legacy=on_legacy)
         self.bottom.pack(side="bottom", fill="x")
         self.empty = EmptyState(main, on_pick=self._pick_folder)
+        # The list on the left, at a fixed width as in the design, and the open photo on the right
+        self.content = ctk.CTkFrame(main, fg_color=theme.TRANSPARENT)
         self.card = ctk.CTkFrame(
-            main, fg_color=theme.SURFACE, border_color=theme.BORDER, border_width=1, corner_radius=theme.RADIUS_CARD,
+            self.content, width=_LIST_WIDTH, fg_color=theme.SURFACE, border_color=theme.BORDER, border_width=1,
+            corner_radius=theme.RADIUS_CARD,
         )
+        self.card.pack(side="left", fill="y")
+        self.card.pack_propagate(False)
+        self.panel = PhotoPanel(self.content, on_previous=lambda: self._step(-1), on_next=lambda: self._step(1))
+        self.panel.pack(side="left", fill="both", expand=True, padx=(theme.SPACE_LG, 0))
         self.chips = FilterChips(
             self.card, on_pick=self._on_chip, chips=[(chip.name, chip.label) for chip in Chip],
-            dots={chip.name: chip_tone(chip) for chip in Chip if chip_tone(chip)}, title=None,
+            dots={chip.name: chip_tone(chip) for chip in Chip if chip_tone(chip)}, title=None, wrap=True,
         )
         self.chips.pack(fill="x", padx=theme.SPACE_MD, pady=(theme.SPACE_MD, 10))
         # Packed above the list only while photos are selected
         self.batch_bar = BatchBar(
             self.card, on_apply=self._apply_date, on_confirm=self._confirm_checked, on_clear=self._clear_checked,
         )
-        self.list = PhotoList(self.card, on_toggle=self._toggle, on_toggle_all=self._toggle_all)
+        self.list = PhotoList(
+            self.card, on_toggle=self._toggle, on_toggle_all=self._toggle_all, on_open=self._open_photo,
+        )
         self.list.pack(fill="both", expand=True, padx=1, pady=(0, theme.SPACE_SM))
         # Photos dropped in entrada/ through the Explorer show up when the window gets the focus back.
         self._top = self.winfo_toplevel()
@@ -181,7 +195,7 @@ class ConferenceView(ctk.CTkFrame):
         self.steps.set_active(1)
         self.btn_add.pack_forget()
         self.btn_folder.pack_forget()
-        self.card.pack_forget()
+        self.content.pack_forget()
         self.empty.set_notice(notice)
         self.empty.pack(fill="both", expand=True, pady=(0, 14))
         self.bottom.update_summary(self._batch.summary())
@@ -193,6 +207,12 @@ class ConferenceView(ctk.CTkFrame):
         self._chip = Chip.ALL
         self.chips.set_active(Chip.ALL.name)
         self._checked.clear()
+        self._current = None
+        self.panel.clear()
+        if self._images is not None:
+            self._images.stop()
+        self._images = ImageWorker(after_fn=self.after, on_ready=self._on_images)
+        self._images.start()
         # A failed save of the previous folder must not carry over: saving the still empty batch would wipe
         # this folder's progress.
         self._dirty = False
@@ -204,7 +224,7 @@ class ConferenceView(ctk.CTkFrame):
         self.btn_add.pack(side="right")
         self.btn_folder.pack(side="right", padx=(0, theme.SPACE_SM))
         self.empty.pack_forget()
-        self.card.pack(fill="both", expand=True, pady=(0, 14))
+        self.content.pack(fill="both", expand=True, pady=(0, 14))
         self._read_folder(progress.load(work.inputs_dir))
 
     def _folder_label(self, detail: str) -> str:
@@ -283,6 +303,10 @@ class ConferenceView(ctk.CTkFrame):
         if self._destroyed:
             return
         self._batch.add(photo)
+        if self._images is not None:
+            self._images.forget(photo.name)  # read just now: new or changed content, older images are stale
+            if photo.name == self._current:
+                self._open_photo(photo.name)
         self.btn_folder.configure(text=self._folder_label(f"lendo {done} de {total}"))
         self._schedule_save()
         if self._render_job is None:  # at most every 250 ms while photos arrive
@@ -322,12 +346,72 @@ class ConferenceView(ctk.CTkFrame):
         self._checked &= {photo.name for photo in self._batch.visible()}  # photos gone from entrada/
         # On a first open nothing is known yet: the list waits for the first photo instead of calling it empty.
         empty = _READING if self._loading else _CANCELLED_LIST if self._cancelled else _EMPTY_LIST
-        self.list.show(self._batch.rows(self._chip), empty, self._checked)
+        rows = self._batch.rows(self._chip)
+        self.list.show(rows, empty, self._checked, self._current)
         self._update_batch_bar()
         self.bottom.update_summary(self._batch.summary())
         if not self._loading and self._work is not None:
             count = len(self._batch)
             self.btn_folder.configure(text=self._folder_label(f"{count} foto" if count == 1 else f"{count} fotos"))
+        if self._current not in {photo.name for photo in self._batch.visible()}:
+            self._current = None  # left entrada/
+        if self._current is None and rows:
+            self._open_photo(rows[0][0].name)
+        elif self._current is None:
+            self.panel.clear()
+        else:
+            self._show_header()
+
+    # ------------------------------------------------------------------
+    # PHOTO PANEL
+    # ------------------------------------------------------------------
+
+    def _open_photo(self, name: str) -> None:
+        """Opens a photo in the panel; its images come from memory at once or from the image worker (R9, R10)."""
+        if self._images is None or self._work is None:
+            return
+        self._current = name
+        self.list.set_current(name)
+        self._show_header()
+        shown = [photo.name for photo, _ in self._batch.rows(self._chip)]
+        kept = self._images.cached(name)
+        if kept is None:
+            self.panel.show_loading()
+        self._images.focus(self._item(name), [self._item(other) for other in neighbors(shown, name)])
+
+    def _item(self, name: str) -> tuple[str, Path, tuple[int, int] | None]:
+        return name, self._work.inputs_dir / name, self._batch.photo(name).date_box
+
+    def _show_header(self) -> None:
+        photo = self._batch.photo(self._current)
+        visible = [p.name for p in self._batch.visible()]
+        self.panel.show_photo(
+            panel_title(photo), self._batch.status(photo.name), photo.name,
+            position_label(visible.index(photo.name), len(visible)),
+        )
+
+    def _on_images(self, name: str, prepared: Prepared) -> None:
+        if self._destroyed or self._work is None:
+            return
+        if name in {photo.name for photo in self._batch.visible()}:
+            photo = self._batch.photo(name)
+            if prepared.date_box is not None and photo.date_box != prepared.date_box:
+                photo.date_box = prepared.date_box  # the slow label search does not run again on reopening (R3)
+                self._schedule_save()
+        if name == self._current:
+            self.panel.show_images(prepared)
+
+    def _step(self, offset: int) -> None:
+        """↑/↓ of the panel: the previous or next photo of the list as it is filtered."""
+        shown = [photo.name for photo, _ in self._batch.rows(self._chip)]
+        if not shown:
+            return
+        if self._current not in shown:
+            self._open_photo(shown[0])
+            return
+        at = shown.index(self._current) + offset
+        if 0 <= at < len(shown):
+            self._open_photo(shown[at])
 
     # ------------------------------------------------------------------
     # FILTERS AND BATCH ACTIONS
@@ -407,8 +491,10 @@ class ConferenceView(ctk.CTkFrame):
             self.banner.hide()  # saved now: the warning would no longer be true
 
     def destroy(self) -> None:
-        """Voltar, Sair or the old flow: the load stops and what was reviewed is saved."""
+        """Voltar, Sair or the old flow: the workers stop and what was reviewed is saved."""
         self._cancel()
+        if self._images is not None:
+            self._images.stop()
         if self._render_job is not None:
             self.after_cancel(self._render_job)
             self._render_job = None

@@ -59,6 +59,9 @@ SELECTED_BORDER = "#2f7a52"
 # Done step of the upload header: the check over the PROGRESS circle
 STEP_DONE_MARK = "#0f1f16"
 
+# The photo open in the review panel, highlighted in the list
+ROW_CURRENT = "#2c3a33"
+
 # Radii
 RADIUS_INPUT = 8
 RADIUS_ICON = 10
