@@ -35,7 +35,7 @@ def _fits(box: tuple[int, int], width: int) -> bool:
 Item = tuple[str, Path, tuple[int, int] | None]  # file name, path, saved date box
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)  # its arrays have no single truth value: == would raise
 class Prepared:
     """The images the panel shows for a photo (R9, R10). None where the photo has no such image."""
 
@@ -101,6 +101,14 @@ class ImageWorker:
                 if name not in self._cache and name not in self._queue:
                     self._queue[name] = (name, path, date_box)
             self._ready.notify()
+
+    def focus(self, item: Item, neighbors: Iterable[Item]) -> None:
+        """A photo opened on screen and the ones around it: the neighbors queued for a photo left behind
+        give way, so moving from this one is instant."""
+        with self._ready:
+            self._queue.clear()
+        self.prepare(*item)
+        self.prefetch(neighbors)
 
     def cached(self, name: str) -> Prepared | None:
         with self._ready:

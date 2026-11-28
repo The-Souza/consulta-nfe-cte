@@ -86,6 +86,25 @@ class TestOrder:
         drain(worker)
         assert rec.names == ["a.jpg", "b.jpg"]
 
+    def test_focus_puts_the_open_photo_first_and_replaces_the_old_neighbors(self):
+        """Jumping to another photo: the neighbors of the one left behind are no longer worth preparing."""
+        fake, rec = FakePipeline(), Recorder()
+        worker = make(fake, rec)
+        worker.focus(item("a.jpg"), [item("b.jpg"), item("c.jpg")])
+        worker.focus(item("x.jpg"), [item("y.jpg"), item("b.jpg")])
+        drain(worker)
+        assert rec.names == ["x.jpg", "y.jpg", "b.jpg"]
+
+    def test_focus_on_a_kept_photo_sends_it_at_once_and_queues_its_neighbors(self):
+        fake, rec = FakePipeline(), Recorder()
+        worker = make(fake, rec)
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        worker.focus(item("a.jpg"), [item("b.jpg")])
+        drain(worker)
+        assert rec.names == ["a.jpg", "a.jpg", "b.jpg"]
+        assert [name for name, _ in fake.processed] == ["a.jpg", "b.jpg"]
+
     def test_the_photo_is_read_again_without_ocr(self):
         """Only the images are used: the number and the date stay those of the review (#41)."""
         fake, rec = FakePipeline(), Recorder()
