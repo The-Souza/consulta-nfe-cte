@@ -11,7 +11,8 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-_BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
+# Next to the .exe, or at the repo root (above src/) when running from source
+_BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1]
 CONFIG_FILE = _BASE / "config.json"
 
 _WORK_FOLDER = "work_folder"

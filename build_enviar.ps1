@@ -3,6 +3,7 @@
 
 # The .exe icon is drawn by the app itself: no .ico file lives in the repo
 New-Item -ItemType Directory -Force build | Out-Null
+$env:PYTHONPATH = "src"  # the code lives in src/
 .venv\Scripts\python.exe -m sheet_sync.icon build\enviar-planilha.ico
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Nao foi possivel gerar o icone (codigo $LASTEXITCODE)."
@@ -14,6 +15,7 @@ if ($LASTEXITCODE -ne 0) {
     --onedir `
     --windowed `
     --name "enviar-planilha" `
+    --paths src `
     --icon "build\enviar-planilha.ico" `
     --collect-all customtkinter `
     --add-data "assets;assets" `

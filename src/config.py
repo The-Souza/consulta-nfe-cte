@@ -4,8 +4,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-# Works both when running as a script and as a PyInstaller .exe
-_base = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
+# Next to the .exe, or at the repo root (above src/) when running from source
+_base = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1]
 load_dotenv(_base / ".env")
 
 LOGIN_URL    = os.getenv("LOGIN_URL")
