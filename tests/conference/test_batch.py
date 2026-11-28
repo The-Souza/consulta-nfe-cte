@@ -2,7 +2,7 @@ from datetime import date, datetime
 
 import pytest
 
-from conference.batch import Batch, Chip, DuplicateUnresolved, MissingField
+from conference.batch import Batch, Chip, DuplicateUnresolved, MissingField, neighbors
 from conference.photo import Photo, Status, SystemInfo
 
 D13, D14, D15 = date(2026, 11, 13), date(2026, 11, 14), date(2026, 11, 15)
@@ -45,6 +45,22 @@ def test_rows_of_a_chip_keep_only_its_photos():
     assert [photo.name for photo, _ in b.rows(Chip.ATTENTION)] == ["a.jpg", "b.jpg", "d.jpg"]
     assert [(photo.name, status) for photo, status in b.rows(Chip.TO_CHECK)] == [("c.jpg", Status.TO_CHECK)]
     assert len(b.rows(Chip.ALL)) == 4
+
+
+class TestNeighbors:
+    NAMES = [f"{n}.jpg" for n in "abcdefgh"]
+
+    def test_the_closest_come_first_and_the_next_ones_before_the_previous(self):
+        assert neighbors(self.NAMES, "d.jpg") == ["e.jpg", "c.jpg", "f.jpg", "b.jpg", "g.jpg"]
+
+    def test_at_the_start_only_the_next_ones(self):
+        assert neighbors(self.NAMES, "a.jpg") == ["b.jpg", "c.jpg", "d.jpg"]
+
+    def test_at_the_end_only_the_previous_ones(self):
+        assert neighbors(self.NAMES, "h.jpg") == ["g.jpg", "f.jpg"]
+
+    def test_a_name_not_in_the_list_has_none(self):
+        assert neighbors(self.NAMES, "z.jpg") == []
 
 
 class TestDuplicates:

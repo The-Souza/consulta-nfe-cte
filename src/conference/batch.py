@@ -32,6 +32,20 @@ _CHIP_STATUSES = {
 }
 
 
+def neighbors(names: list[str], name: str, before: int = 2, after: int = 3) -> list[str]:
+    """The photos around `name` in the list, closest first and the next one before the previous: the review
+    usually moves down, so those are prepared first."""
+    if name not in names:
+        return []
+    at = names.index(name)
+    following = names[at + 1:at + 1 + after]
+    previous = names[max(at - before, 0):at][::-1]
+    mixed = []
+    for step in range(max(len(following), len(previous))):
+        mixed += following[step:step + 1] + previous[step:step + 1]
+    return mixed
+
+
 class MissingField(Exception):
     """A photo cannot be confirmed without an invoice number and a date."""
 

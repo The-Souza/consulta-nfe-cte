@@ -37,11 +37,24 @@ def selection_label(count: int) -> str:
     return _plural(count, "selecionada", "selecionadas")
 
 
-def row_values(photo: Photo, status: Status) -> tuple[str, str, str, str]:
+def panel_title(photo: Photo) -> str:
+    return f"NF-e {photo.nfe}" if photo.nfe is not None else "NF-e não lida"
+
+
+def position_label(index: int, total: int) -> str:
+    """The open photo's place in the review: index is 0-based."""
+    return f"{index + 1} de {total}"
+
+
+def crop_label(has_strip: bool) -> str:
+    return "Recorte pelo QR" if has_strip else "Foto inteira, sem QR"
+
+
+def row_values(photo: Photo, status: Status, name_length: int = 33) -> tuple[str, str, str, str]:
     """NF-e, file name, date and status of a list row (R5)."""
     nfe = str(photo.nfe) if photo.nfe is not None else Status.UNREAD.label
     when = short(photo.date) if photo.date is not None else _DASH
-    return nfe, shorten_middle(photo.name), when, status.label
+    return nfe, shorten_middle(photo.name, name_length), when, status.label
 
 
 def status_tone(status: Status) -> Tone:

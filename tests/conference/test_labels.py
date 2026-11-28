@@ -3,7 +3,17 @@ from datetime import date, datetime
 import pytest
 
 from conference.batch import Chip, Summary
-from conference.labels import chip_tone, row_values, selection_label, send_label, status_tone, summary_parts
+from conference.labels import (
+    chip_tone,
+    crop_label,
+    panel_title,
+    position_label,
+    row_values,
+    selection_label,
+    send_label,
+    status_tone,
+    summary_parts,
+)
 from conference.photo import Photo, Status, SystemInfo
 from utils.status import Tone
 
@@ -25,6 +35,9 @@ class TestRow:
 
     def test_a_long_name_is_cut_in_the_middle(self):
         assert row_values(Photo(LONG_NAME, "h"), Status.UNREAD)[1] == "WhatsApp Image 2026-11-1…(1).jpeg"
+
+    def test_the_name_can_be_cut_shorter_for_a_narrow_list(self):
+        assert len(row_values(Photo(LONG_NAME, "h"), Status.UNREAD, name_length=24)[1]) == 24
 
 
 class TestTone:
@@ -77,6 +90,21 @@ class TestChipTone:
 @pytest.mark.parametrize(("count", "label"), [(1, "1 selecionada"), (3, "3 selecionadas")])
 def test_selection_label(count, label):
     assert selection_label(count) == label
+
+
+class TestPanel:
+    def test_the_title_shows_the_invoice(self):
+        assert panel_title(Photo("a.jpg", "h", nfe=4396825)) == "NF-e 4396825"
+
+    def test_an_unread_photo_says_so(self):
+        assert panel_title(Photo("a.jpg", "h")) == "NF-e não lida"
+
+    def test_the_position_in_the_review(self):
+        assert position_label(2, 10) == "3 de 10"
+
+    @pytest.mark.parametrize(("has_strip", "label"), [(True, "Recorte pelo QR"), (False, "Foto inteira, sem QR")])
+    def test_the_crop_says_where_it_came_from(self, has_strip, label):
+        assert crop_label(has_strip) == label
 
 
 class TestSendLabel:
