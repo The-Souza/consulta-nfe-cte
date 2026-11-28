@@ -229,6 +229,28 @@ class TestCache:
         drain(worker)
         assert worker.cached("a.jpg") is None and rec.ready == []
 
+    def test_a_photo_forgotten_after_it_was_queued_for_the_screen_is_not_shown(self):
+        """forget() runs on the UI thread between after() and the callback: the old images must not show."""
+        queued = []
+        fake, rec = FakePipeline(), Recorder()
+        worker = make(fake, rec, after=lambda _delay, fn, *args: queued.append((fn, args)))
+        worker.prepare(*item("a.jpg"))
+        worker.process_next()
+        worker.forget("a.jpg")
+        for fn, args in queued:
+            fn(*args)
+        assert rec.ready == [] and worker.cached("a.jpg") is None
+
+    def test_a_photo_prepared_again_after_forget_is_shown(self):
+        fake, rec = FakePipeline(), Recorder()
+        worker = make(fake, rec)
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        worker.forget("a.jpg")
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        assert rec.names == ["a.jpg", "a.jpg"] and len(fake.processed) == 2
+
     def test_forget_drops_a_photo_whose_file_changed(self):
         fake, rec = FakePipeline(), Recorder()
         worker = make(fake, rec)

@@ -70,9 +70,10 @@ class ImageWorker:
         self._cache_size = cache_size
         self._queue: OrderedDict[str, Item] = OrderedDict()  # name -> item, in the order to prepare
         self._cache: OrderedDict[str, Prepared] = OrderedDict()  # least recently used first
-        self._ready = threading.Condition()  # guards the queue, the cache and the photo being prepared
-        self._current: str | None = None
-        self._current_forgotten = False  # forget() was called for it while it was being prepared
+        self._ready = threading.Condition()  # guards the queue, the cache and the generations
+        # Bumped by forget(): images read before it, still being prepared or already queued for the screen,
+        # are old and never shown.
+        self._generations: dict[str, int] = {}
         self._stop = threading.Event()
         # Set by stop(), on the UI thread: a callback queued with after() before it does nothing when it runs.
         self._screen_left = False
@@ -89,8 +90,9 @@ class ImageWorker:
                 self._ready.notify()
             else:
                 self._cache.move_to_end(name)
+            generation = self._generations.get(name, 0)
         if kept is not None:
-            self._post(name, kept)
+            self._post(name, kept, generation)
 
     def prefetch(self, items: Iterable[Item]) -> None:
         """The neighbors of the open photo, prepared after it so moving to them is instant."""
@@ -108,8 +110,7 @@ class ImageWorker:
         """The file changed: its images are prepared again next time, also if it is being prepared now."""
         with self._ready:
             self._cache.pop(name, None)
-            if name == self._current:
-                self._current_forgotten = True
+            self._generations[name] = self._generations.get(name, 0) + 1
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -138,7 +139,7 @@ class ImageWorker:
             if not self._queue:
                 return False
             _, (name, path, date_box) = self._queue.popitem(last=False)
-            self._current, self._current_forgotten = name, False
+            generation = self._generations.get(name, 0)
         try:
             prepared = self._prepare(path, date_box)
         except Exception:
@@ -148,15 +149,14 @@ class ImageWorker:
         if self._stop.is_set():
             return False
         with self._ready:
-            forgotten, self._current = self._current_forgotten, None
-            if forgotten:
+            if self._generations.get(name, 0) != generation:
                 # Its file changed while it was read: these images are old, and the screen asks again.
                 return True
             if prepared.error is None:
                 self._cache[name] = prepared
                 while len(self._cache) > self._cache_size:
                     self._cache.popitem(last=False)
-        self._post(name, prepared)
+        self._post(name, prepared, generation)
         return True
 
     def _prepare(self, path: Path, date_box: tuple[int, int] | None) -> Prepared:
@@ -174,12 +174,17 @@ class ImageWorker:
         start, end = date_box
         return Prepared(upright, result.strip, area, area[:, start:end], date_box)
 
-    def _post(self, name: str, prepared: Prepared) -> None:
-        self._after(0, self._deliver, name, prepared)
+    def _post(self, name: str, prepared: Prepared, generation: int) -> None:
+        self._after(0, self._deliver, name, prepared, generation)
 
-    def _deliver(self, name: str, prepared: Prepared) -> None:
-        # Runs on the UI thread, like stop(): checking here closes the gap between queuing and running.
-        if not self._screen_left:
+    def _deliver(self, name: str, prepared: Prepared, generation: int) -> None:
+        # Runs on the UI thread, like stop() and forget(): checking here closes the gap between queuing and
+        # running.
+        if self._screen_left:
+            return
+        with self._ready:
+            current = self._generations.get(name, 0)
+        if current == generation:
             self._on_ready(name, prepared)
 
     def _run(self) -> None:
