@@ -3,8 +3,14 @@
 
 # The .exe icon is drawn by the app itself: no .ico file lives in the repo
 New-Item -ItemType Directory -Force build | Out-Null
-$env:PYTHONPATH = "src"  # the code lives in src/
-.venv\Scripts\python.exe -m sheet_sync.icon build\enviar-planilha.ico
+# The code lives in src/. A script shares the caller's session: the old PYTHONPATH is put back afterwards.
+$oldPythonPath = $env:PYTHONPATH
+try {
+    $env:PYTHONPATH = "src"
+    .venv\Scripts\python.exe -m sheet_sync.icon build\enviar-planilha.ico
+} finally {
+    $env:PYTHONPATH = $oldPythonPath
+}
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Nao foi possivel gerar o icone (codigo $LASTEXITCODE)."
     exit $LASTEXITCODE
