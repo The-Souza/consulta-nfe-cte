@@ -123,6 +123,34 @@ class TestImages:
         prepared = rec.ready[0][1]
         assert prepared.date is AREA and prepared.date_box is None
 
+    @pytest.mark.parametrize("box", [(40, 80), (30, 10), (-5, 20)])
+    def test_a_saved_date_box_that_no_longer_fits_is_looked_for_again(self, box):
+        """Boxes saved by another build may not fit a receipt area of another size."""
+        fake, rec = FakePipeline(boxes={"a.jpg": (10, 30)}), Recorder()
+        worker = make(fake, rec)
+        worker.prepare(*item("a.jpg", box=box))
+        drain(worker)
+        prepared = rec.ready[0][1]
+        assert fake.dated == ["a.jpg"]
+        assert prepared.date_box == (10, 30) and prepared.date.shape[1] == 20
+
+    def test_a_large_photo_is_kept_at_screen_size(self):
+        """30 camera photos at full size would take over a gigabyte of memory."""
+        big = np.zeros((3000, 4000, 3), np.uint8)
+        fake = FakePipeline({"a.jpg": CanhotoResult(Path("a.jpg"), upright=big)})
+        rec = Recorder()
+        worker = make(fake, rec)
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        assert rec.ready[0][1].upright.shape == (1200, 1600, 3)
+
+    def test_a_photo_already_at_screen_size_is_kept_as_is(self):
+        fake, rec = FakePipeline(), Recorder()
+        worker = make(fake, rec)
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        assert rec.ready[0][1].upright is UPRIGHT
+
     def test_a_photo_without_qr_has_only_the_whole_photo(self):
         fake = FakePipeline({"a.jpg": CanhotoResult(Path("a.jpg"), upright=UPRIGHT)})
         rec = Recorder()
@@ -183,6 +211,23 @@ class TestCache:
         drain(worker)
         assert worker.cached("a.jpg") is None
         assert worker.cached("b.jpg") is not None and worker.cached("c.jpg") is not None
+
+    def test_a_photo_forgotten_while_it_is_prepared_is_neither_kept_nor_shown(self):
+        """Its file changed meanwhile: the old images must not show; the screen asks for it again."""
+        box = {}
+
+        class ChangedMidway(FakePipeline):
+            def process(self, path, use_ocr=True):
+                result = super().process(path, use_ocr)
+                box["worker"].forget(Path(path).name)
+                return result
+
+        fake, rec = ChangedMidway(), Recorder()
+        worker = make(fake, rec)
+        box["worker"] = worker
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        assert worker.cached("a.jpg") is None and rec.ready == []
 
     def test_forget_drops_a_photo_whose_file_changed(self):
         fake, rec = FakePipeline(), Recorder()

@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 import image_pipeline
@@ -13,7 +14,23 @@ from image_pipeline.date_area import DateArea, date_area
 logger = logging.getLogger(__name__)
 
 _CACHE_SIZE = 30  # prepared photos kept in memory: the open one and its neighbors (plan, "Memória")
+# The whole photo is kept at screen size: enough for the panel and "Ver original", while 30 camera photos at
+# full size (12 MP) would take over a gigabyte.
+_MAX_SIDE = 1600
 _FAILED = "Não foi possível preparar esta foto."
+
+
+def _screen_size(image: np.ndarray | None) -> np.ndarray | None:
+    if image is None or max(image.shape[:2]) <= _MAX_SIDE:
+        return image
+    scale = _MAX_SIDE / max(image.shape[:2])
+    size = (round(image.shape[1] * scale), round(image.shape[0] * scale))
+    return cv2.resize(image, size, interpolation=cv2.INTER_AREA)
+
+
+def _fits(box: tuple[int, int], width: int) -> bool:
+    start, end = box
+    return 0 <= start < end <= width
 
 Item = tuple[str, Path, tuple[int, int] | None]  # file name, path, saved date box
 
@@ -53,7 +70,9 @@ class ImageWorker:
         self._cache_size = cache_size
         self._queue: OrderedDict[str, Item] = OrderedDict()  # name -> item, in the order to prepare
         self._cache: OrderedDict[str, Prepared] = OrderedDict()  # least recently used first
-        self._ready = threading.Condition()  # guards the queue and the cache
+        self._ready = threading.Condition()  # guards the queue, the cache and the photo being prepared
+        self._current: str | None = None
+        self._current_forgotten = False  # forget() was called for it while it was being prepared
         self._stop = threading.Event()
         # Set by stop(), on the UI thread: a callback queued with after() before it does nothing when it runs.
         self._screen_left = False
@@ -86,9 +105,11 @@ class ImageWorker:
             return self._cache.get(name)
 
     def forget(self, name: str) -> None:
-        """The file changed: its images are prepared again next time."""
+        """The file changed: its images are prepared again next time, also if it is being prepared now."""
         with self._ready:
             self._cache.pop(name, None)
+            if name == self._current:
+                self._current_forgotten = True
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -117,6 +138,7 @@ class ImageWorker:
             if not self._queue:
                 return False
             _, (name, path, date_box) = self._queue.popitem(last=False)
+            self._current, self._current_forgotten = name, False
         try:
             prepared = self._prepare(path, date_box)
         except Exception:
@@ -125,8 +147,12 @@ class ImageWorker:
             prepared = Prepared(None, None, None, None, None, error=_FAILED)
         if self._stop.is_set():
             return False
-        if prepared.error is None:
-            with self._ready:
+        with self._ready:
+            forgotten, self._current = self._current_forgotten, None
+            if forgotten:
+                # Its file changed while it was read: these images are old, and the screen asks again.
+                return True
+            if prepared.error is None:
                 self._cache[name] = prepared
                 while len(self._cache) > self._cache_size:
                     self._cache.popitem(last=False)
@@ -137,14 +163,16 @@ class ImageWorker:
         result = self._process(path, use_ocr=False)
         if result.error:
             return Prepared(None, None, None, None, None, error=result.error)
+        upright = _screen_size(result.upright)
         area = result.receipt_area
         if area is None:  # no QR: only the whole photo (R9)
-            return Prepared(result.upright, None, None, None, None)
-        if date_box is None:
+            return Prepared(upright, None, None, None, None)
+        # A box saved by another build may not fit a receipt area of another size: it is looked for again.
+        if date_box is None or not _fits(date_box, area.shape[1]):
             found = self._find_date(area)
-            return Prepared(result.upright, result.strip, area, found.image, found.bounds)
+            return Prepared(upright, result.strip, area, found.image, found.bounds)
         start, end = date_box
-        return Prepared(result.upright, result.strip, area, area[:, start:end], date_box)
+        return Prepared(upright, result.strip, area, area[:, start:end], date_box)
 
     def _post(self, name: str, prepared: Prepared) -> None:
         self._after(0, self._deliver, name, prepared)
