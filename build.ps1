@@ -12,6 +12,7 @@ $iconArgs = if (Test-Path $iconFile) { @("--icon", $iconFile) } else { @() }
     --onedir `
     --windowed `
     --name "consulta-nfe-cte" `
+    --paths src `
     --collect-all customtkinter `
     --add-data "assets;assets" `
     @iconArgs `

@@ -149,38 +149,35 @@ Distribuído sob a licença [MIT](LICENSE). Sinta-se livre para usar, modificar 
 
 ## Estrutura do projeto
 
+O código fica em `src/`. Na raiz ficam só os pontos de entrada, os builds e a configuração; os arquivos locais (`.env`, `config.json`, `enviar_planilha.env`) também ficam na raiz, ou ao lado do `.exe`.
+
 ```
 consulta-nfe-cte/
-├── script.py           # Ponto de entrada
-├── api.py              # Chamadas HTTP (login, consulta, upload)
-├── ocr.py              # Lógica de OCR para detecção de NF-e em imagens
-├── config.py           # Carrega .env e exporta constantes
-├── credentials.py      # Armazenamento seguro de credenciais (keyring)
-├── build.ps1           # Script de build para gerar o .exe
+├── script.py           # Ponto de entrada do app
 ├── enviar_planilha.py  # Ponto de entrada do utilitário Enviar planilha
+├── build.ps1           # Build do consulta-nfe-cte.exe
 ├── build_enviar.ps1    # Build do enviar-planilha.exe
-├── sheet_sync/         # Enviar planilha: leitura da planilha, comparação, envio ao Supabase e janela
-├── ui/
-│   ├── app.py          # Janela principal e navegação entre telas
-│   ├── frames/
-│   │   ├── login.py    # Tela de login
-│   │   ├── home.py     # Tela inicial (escolha de modo)
-│   │   ├── search.py   # Tela de consulta NF-e / CT-e
-│   │   └── upload.py   # Tela de renomear + upload de canhotos
-│   ├── widgets/
-│   │   ├── chip.py     # Indicador colorido de contagem
-│   │   ├── history.py  # Painel de histórico recolhível
-│   │   ├── progress.py # Barra de progresso + label
-│   │   ├── table.py    # Cabeçalho e linhas da tabela
-│   │   └── topbar.py   # Barra superior com título e botões de navegação
-│   └── workers/
-│       ├── search.py   # Thread de consulta NF-e
-│       ├── rename.py   # Thread de OCR e renomeação
-│       └── upload.py   # Thread de upload de canhotos
-├── utils/
-│   └── excel.py        # Exportação para Excel
+├── src/
+│   ├── api.py          # Chamadas HTTP (login, consulta, upload)
+│   ├── config.py       # Carrega .env e exporta constantes
+│   ├── credentials.py  # Armazenamento seguro de credenciais (keyring)
+│   ├── local_config.py # Preferências locais (config.json): e-mail e pasta de trabalho
+│   ├── drivers.py      # Motoristas e datas de entrega (Supabase)
+│   ├── ocr.py          # OCR da NF-e nas fotos sem QR
+│   ├── conference/     # Regras da conferência: datas, status, lote, progresso, pastas e portal
+│   ├── image_pipeline/ # Leitura das fotos: QR, tira, nitidez e área da data
+│   ├── sheet_sync/     # Enviar planilha: leitura da planilha, comparação, envio ao Supabase e janela
+│   ├── ui/
+│   │   ├── app.py      # Janela principal e navegação entre telas
+│   │   ├── conference/ # Tela de conferência (Upload)
+│   │   ├── frames/     # Telas: login, início, consulta, upload e fluxo antigo
+│   │   ├── widgets/    # Componentes reaproveitados
+│   │   └── workers/    # Threads: consulta, leitura, portal, imagens, renomear e enviar
+│   └── utils/          # Excel, arquivos, status, consulta de NF-e e resultados da consulta
+├── tests/              # Testes (pytest), nas mesmas pastas da src/; core/ testa os módulos soltos
+├── tools/              # Scripts de desenvolvimento (ícones, recortes de teste)
+├── assets/             # Ícones do Lucide
 ├── supabase/           # SQL da tabela de motoristas (entregas)
-├── tests/              # Testes (pytest)
 ├── .env.example        # Modelo de variáveis de ambiente
 ├── enviar_planilha.env.example  # Modelo da configuração do Enviar planilha
 ├── pyproject.toml      # Configuração do ruff e do pytest

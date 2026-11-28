@@ -50,8 +50,8 @@ def _preprocess_variants(img):
 
 
 def process_image(path: str) -> str | None:
-    """Extrai o número de NF-e de uma imagem via OCR. Retorna None se não encontrar."""
-    # np.fromfile lida com caminhos Unicode no Windows (cv2.imread falha com acentos)
+    """Reads the invoice number of an image by OCR. None when it is not found."""
+    # np.fromfile handles Unicode paths on Windows (cv2.imread fails on accented names)
     img = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
     if img is None:
         return None

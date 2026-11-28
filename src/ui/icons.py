@@ -12,8 +12,8 @@ from ui import theme
 
 logger = logging.getLogger(__name__)
 
-# PyInstaller extracts bundled data under sys._MEIPASS; from source, assets/ sits at the repo root.
-_BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+# PyInstaller extracts bundled data under sys._MEIPASS; from source, assets/ sits at the repo root (above src/).
+_BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
 ICONS_DIR = _BASE_DIR / "assets" / "icons"
 
 

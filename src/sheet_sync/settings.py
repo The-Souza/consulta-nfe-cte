@@ -10,7 +10,7 @@ from dotenv import dotenv_values
 logger = logging.getLogger(__name__)
 
 # Next to enviar-planilha.exe, or at the repo root when running from source. Never the app's .env.
-_BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
+_BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2]
 CONFIG_FILE = _BASE / "enviar_planilha.env"
 PREFS_FILE = _BASE / "enviar_planilha.json"
 
