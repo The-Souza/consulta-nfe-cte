@@ -41,6 +41,8 @@ class PortalWorker:
         self._ready = threading.Condition()
         # Also given to the requests: a stop cuts the wait between retries short (not a request in flight).
         self._stop = threading.Event()
+        # Set by stop(), on the UI thread: a callback queued with after() before it does nothing when it runs.
+        self._screen_left = False
         self._thread: threading.Thread | None = None
 
     def enqueue(self, nfes: Iterable[int]) -> None:
@@ -63,6 +65,8 @@ class PortalWorker:
         self._thread.start()
 
     def stop(self) -> None:
+        """Called by the screen when it leaves: nothing reaches it afterwards, not even a queued callback."""
+        self._screen_left = True
         self._stop.set()
         with self._ready:
             self._ready.notify_all()
@@ -90,7 +94,7 @@ class PortalWorker:
         except api.SessionLost:
             if not self._stop.is_set():  # nothing reaches a screen that already stopped the worker
                 self._stop.set()
-                self._after(0, self._on_session_lost)
+                self._post(self._on_session_lost)
             return False
         except Exception:
             # Handled per invoice: the screen lets the date be typed and the worker goes on.
@@ -98,8 +102,16 @@ class PortalWorker:
             info = SystemInfo("unavailable", None, datetime.now())
         if self._stop.is_set():
             return False  # stopped while the request ran: the screen that asked is gone
-        self._after(0, self._on_result, nfe, info)
+        self._post(self._on_result, nfe, info)
         return True
+
+    def _post(self, callback: Callable, *args) -> None:
+        self._after(0, self._deliver, callback, args)
+
+    def _deliver(self, callback: Callable, args: tuple) -> None:
+        # Runs on the UI thread, like stop(): checking here closes the gap between queuing and running.
+        if not self._screen_left:
+            callback(*args)
 
     def _run(self) -> None:
         while not self._stop.is_set():

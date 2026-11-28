@@ -2,6 +2,8 @@ import logging
 import threading
 from datetime import date, datetime
 
+import pytest
+
 import api
 from conference.photo import SystemInfo
 from ui.workers.portal import PortalWorker
@@ -158,6 +160,24 @@ def test_an_answer_that_arrives_after_stop_is_not_sent_to_the_screen():
     worker.enqueue([1])
     assert worker.process_next() is False
     assert check.calls == [1] and rec.results == []
+
+
+@pytest.mark.parametrize("answer", [found(20), api.SessionLost()])
+def test_a_callback_queued_before_stop_does_nothing_when_it_runs(answer):
+    """The worker queues the callback with after(); the screen may stop it before Tk runs it."""
+    queued = []
+    check, rec = FakeCheck({1: answer}), Recorder()
+    worker = PortalWorker(
+        SESSION, relogin=lambda: None, after_fn=lambda _delay, fn, *args: queued.append((fn, args)),
+        on_result=rec.on_result, on_session_lost=rec.on_session_lost, pause=0, check=check,
+    )
+    worker.enqueue([1])
+    worker.process_next()
+    assert len(queued) == 1
+    worker.stop()
+    for fn, args in queued:
+        fn(*args)
+    assert rec.results == [] and rec.session_lost == 0
 
 
 def test_a_session_lost_after_stop_is_not_sent_to_the_screen():
