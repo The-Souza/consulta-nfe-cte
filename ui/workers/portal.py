@@ -88,8 +88,9 @@ class PortalWorker:
         except api.Cancelled:
             return False
         except api.SessionLost:
-            self._stop.set()
-            self._after(0, self._on_session_lost)
+            if not self._stop.is_set():  # nothing reaches a screen that already stopped the worker
+                self._stop.set()
+                self._after(0, self._on_session_lost)
             return False
         except Exception:
             # Handled per invoice: the screen lets the date be typed and the worker goes on.

@@ -160,6 +160,23 @@ def test_an_answer_that_arrives_after_stop_is_not_sent_to_the_screen():
     assert check.calls == [1] and rec.results == []
 
 
+def test_a_session_lost_after_stop_is_not_sent_to_the_screen():
+    worker_box = {}
+
+    class StoppedThenLost(FakeCheck):
+        def __call__(self, session, nfe, relogin, stop=None):
+            worker_box["worker"].stop()
+            super().__call__(session, nfe, relogin, stop)
+            raise api.SessionLost()
+
+    check, rec = StoppedThenLost(), Recorder()
+    worker = make(check, rec)
+    worker_box["worker"] = worker
+    worker.enqueue([1])
+    assert worker.process_next() is False
+    assert rec.session_lost == 0
+
+
 def test_the_thread_checks_queued_invoices_until_stopped():
     arrived = threading.Event()
     check, rec = FakeCheck({7: found(23)}), Recorder()
