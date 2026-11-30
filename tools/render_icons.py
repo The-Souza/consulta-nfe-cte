@@ -21,6 +21,7 @@ ICONS = [
     "chevron-left",
     "chevron-right",
     "chevron-up",
+    "clock",
     "cloud",
     "download",
     "eye",
