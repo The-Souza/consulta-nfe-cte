@@ -74,9 +74,21 @@ class TestReloaded:
         """Its file was locked while hashed (antivirus, sync): reconcile kept it but asks to confirm it again."""
         on_screen = p("a.jpg", nfe=1, typed=D14, confirmed=True)
         copy = p("a.jpg", nfe=1, typed=D14, confirmed=False)
-        photos = reloaded([on_screen], known=[copy], listed=["a.jpg"])
+        photos = reloaded([on_screen], known=[copy], listed=["a.jpg"], confirmed_before={"a.jpg"})
         assert photos[0] is on_screen
         assert not on_screen.confirmed and on_screen.typed_date == D14
+
+    def test_a_confirmation_given_during_the_reload_is_kept(self):
+        """The copy was made before the user confirmed the photo: it is unconfirmed only because of that."""
+        on_screen = p("a.jpg", nfe=1, typed=D14, confirmed=True)
+        copy = p("a.jpg", nfe=1, typed=D14, confirmed=False)
+        reloaded([on_screen], known=[copy], listed=["a.jpg"], confirmed_before=set())
+        assert on_screen.confirmed
+
+    def test_known_can_be_any_iterable(self):
+        on_screen = p("a.jpg", nfe=1)
+        photos = reloaded([on_screen], known=(photo for photo in [p("a.jpg", nfe=1)]), listed=["a.jpg"])
+        assert photos == [on_screen]
 
     def test_a_photo_saved_without_hash_takes_the_reloaded_one(self):
         """reconcile hashed it now and took its confirmation away: that rule must not be undone."""

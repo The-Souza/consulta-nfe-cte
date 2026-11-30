@@ -3,7 +3,7 @@
 It only changes the photos in memory: moving files (discarding) is up to the caller.
 """
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
@@ -66,7 +66,9 @@ def step_from(shown: list[str], everything: list[str], current: str | None, offs
     return next((name for name in reversed(shown) if order.get(name, -1) < place), None)
 
 
-def reloaded(on_screen: Iterable[Photo], known: Iterable[Photo], listed: Iterable[str]) -> list[Photo]:
+def reloaded(
+    on_screen: Iterable[Photo], known: Iterable[Photo], listed: Iterable[str], confirmed_before: Collection[str] = (),
+) -> list[Photo]:
     """The photos of a reload of the folder, which worked on copies of those on screen (#47).
 
     An unchanged photo keeps the object on screen, with what the user typed while the folder was read. One that
@@ -74,15 +76,16 @@ def reloaded(on_screen: Iterable[Photo], known: Iterable[Photo], listed: Iterabl
     is dropped. A photo saved without a hash takes the reloaded copy, whose confirmation reconcile took away.
 
     A copy reconcile could not hash (file locked by an antivirus or a sync client) comes back unconfirmed: the
-    photo on screen loses its confirmation too, keeping what was typed. A confirmation given to that photo
-    during the read is asked again, which is safer than sending a photo nobody looked at.
+    photo on screen loses its confirmation too, keeping what was typed. Only a photo confirmed when the copies
+    were made (`confirmed_before`) can tell that apart from a confirmation given during the read, which stays.
     """
+    known = list(known)
     current = {photo.name: photo for photo in on_screen}
     photos = []
     for photo in known:
         kept = current.get(photo.name)
         unchanged = kept is not None and kept.file_hash != "" and kept.file_hash == photo.file_hash
-        if unchanged and not photo.confirmed:
+        if unchanged and photo.name in confirmed_before and not photo.confirmed:
             kept.confirmed = False
         photos.append(kept if unchanged else photo)
     known_names = {photo.name for photo in known}
