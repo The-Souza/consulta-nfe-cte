@@ -34,6 +34,14 @@ class TestOrderAndAdd:
         assert len(b) == 1 and b.photo("a.jpg").nfe == 2
 
 
+class TestDrop:
+    def test_drops_the_given_photos_and_keeps_the_rest_in_order(self):
+        """A cancelled reload: photos whose file changed and were never read again leave the list (#67)."""
+        b = batch(p("a.jpg"), p("b.jpg"), p("c.jpg"))
+        b.drop({"b.jpg", "gone.jpg"})
+        assert [x.name for x in b.visible()] == ["a.jpg", "c.jpg"]
+
+
 class TestReloaded:
     """A reload works on copies of the photos (#47): what the user changed on screen meanwhile must survive it."""
 
@@ -61,6 +69,14 @@ class TestReloaded:
         on_screen = Photo("a.jpg", "old-hash", nfe=1)
         copy = Photo("a.jpg", "new-hash", nfe=2)
         assert reloaded([on_screen], known=[copy], listed=["a.jpg"])[0] is copy
+
+    def test_a_photo_reconcile_unconfirmed_loses_the_confirmation_on_screen_too(self):
+        """Its file was locked while hashed (antivirus, sync): reconcile kept it but asks to confirm it again."""
+        on_screen = p("a.jpg", nfe=1, typed=D14, confirmed=True)
+        copy = p("a.jpg", nfe=1, typed=D14, confirmed=False)
+        photos = reloaded([on_screen], known=[copy], listed=["a.jpg"])
+        assert photos[0] is on_screen
+        assert not on_screen.confirmed and on_screen.typed_date == D14
 
     def test_a_photo_saved_without_hash_takes_the_reloaded_one(self):
         """reconcile hashed it now and took its confirmation away: that rule must not be undone."""

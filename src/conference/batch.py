@@ -72,12 +72,18 @@ def reloaded(on_screen: Iterable[Photo], known: Iterable[Photo], listed: Iterabl
     An unchanged photo keeps the object on screen, with what the user typed while the folder was read. One that
     is being read again stays until it arrives, so the open photo does not move (#59). One gone from the folder
     is dropped. A photo saved without a hash takes the reloaded copy, whose confirmation reconcile took away.
+
+    A copy reconcile could not hash (file locked by an antivirus or a sync client) comes back unconfirmed: the
+    photo on screen loses its confirmation too, keeping what was typed. A confirmation given to that photo
+    during the read is asked again, which is safer than sending a photo nobody looked at.
     """
     current = {photo.name: photo for photo in on_screen}
     photos = []
     for photo in known:
         kept = current.get(photo.name)
         unchanged = kept is not None and kept.file_hash != "" and kept.file_hash == photo.file_hash
+        if unchanged and not photo.confirmed:
+            kept.confirmed = False
         photos.append(kept if unchanged else photo)
     known_names = {photo.name for photo in known}
     being_read = set(listed) - known_names
@@ -213,6 +219,11 @@ class Batch:
 
     def discard(self, name: str) -> None:
         self._photos[name].discarded = True
+
+    def drop(self, names: Iterable[str]) -> None:
+        """Takes photos out of the review without discarding them (their files are read again later)."""
+        for name in names:
+            self._photos.pop(name, None)
 
     def keep(self, name: str, other: str) -> None:
         """Keeps `name` and discards `other`, its duplicate.
