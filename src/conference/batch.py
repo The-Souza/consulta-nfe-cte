@@ -66,6 +66,25 @@ def step_from(shown: list[str], everything: list[str], current: str | None, offs
     return next((name for name in reversed(shown) if order.get(name, -1) < place), None)
 
 
+def reloaded(on_screen: Iterable[Photo], known: Iterable[Photo], listed: Iterable[str]) -> list[Photo]:
+    """The photos of a reload of the folder, which worked on copies of those on screen (#47).
+
+    An unchanged photo keeps the object on screen, with what the user typed while the folder was read. One that
+    is being read again stays until it arrives, so the open photo does not move (#59). One gone from the folder
+    is dropped. A photo saved without a hash takes the reloaded copy, whose confirmation reconcile took away.
+    """
+    current = {photo.name: photo for photo in on_screen}
+    photos = []
+    for photo in known:
+        kept = current.get(photo.name)
+        unchanged = kept is not None and kept.file_hash != "" and kept.file_hash == photo.file_hash
+        photos.append(kept if unchanged else photo)
+    known_names = {photo.name for photo in known}
+    being_read = set(listed) - known_names
+    photos += [photo for name, photo in current.items() if name in being_read]
+    return photos
+
+
 class MissingField(Exception):
     """A photo cannot be confirmed without an invoice number and a date."""
 
