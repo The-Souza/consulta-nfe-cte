@@ -87,6 +87,7 @@ class ConferenceView(ctk.CTkFrame):
         self._load_snapshot: dict[str, tuple[int, int]] = {}  # the folder as the running load listed it
         self._added: list[Path] = []
         self._listed: list[str] = []  # the files the running load reads, by name
+        self._pending: set[str] = set()  # photos on screen whose changed file is being read again
         self._away = False  # the window lost the focus to another app: getting it back reloads the folder
         self._render_job: str | None = None
         self._save_job: str | None = None
@@ -255,9 +256,11 @@ class ConferenceView(ctk.CTkFrame):
     def _check_away(self) -> None:
         if self._destroyed:
             return
+        # A native dialog of the app (the file picker) also counts as away: closing it only compares the folder
+        # listing, and reads only what changed.
         try:
             away = self._top.focus_get() is None
-        except KeyError:  # a widget tkinter does not know, as inside a native dialog: still this app
+        except KeyError:  # a widget Tcl made that tkinter does not know: still inside the window
             away = False
         self._away = self._away or away
 
@@ -324,6 +327,7 @@ class ConferenceView(ctk.CTkFrame):
         if self._replace:
             # Photos no longer in the folder are dropped (R3); what was typed during the read is kept (#47).
             self._batch = Batch(reloaded(self._batch.visible(), photos, self._listed))
+            self._pending = set(self._listed) - {photo.name for photo in photos}
             self._schedule_save()
         self._render()
 
@@ -331,6 +335,7 @@ class ConferenceView(ctk.CTkFrame):
         if self._destroyed:
             return
         self._batch.add(photo)
+        self._pending.discard(photo.name)
         if self._images is not None:
             self._images.forget(photo.name)  # read just now: new or changed content, older images are stale
             if photo.name == self._current:
@@ -353,6 +358,12 @@ class ConferenceView(ctk.CTkFrame):
         else:
             self._snapshot.update(snapshot(self._added))
         self._cancelled = not finished
+        if self._pending:
+            # Cancelled while changed photos were read again: their old number, date and confirmation belong to
+            # another image, so they leave the list until the Upload is opened again (#67).
+            self._batch.drop(self._pending)
+            self._pending = set()
+            self._schedule_save()
         if self._cancelled:
             self.banner.show(Tone.INFO, _CANCELLED)
         if ocr_unavailable:
