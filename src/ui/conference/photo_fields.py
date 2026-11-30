@@ -1,0 +1,209 @@
+from collections.abc import Callable
+from datetime import date
+from typing import Literal
+
+import customtkinter as ctk
+
+from conference.dates import mask as date_mask
+from conference.dates import short
+from conference.labels import Fields
+from conference.nfe import nfe_mask
+from ui import theme
+from ui.icons import get_icon
+from ui.widgets.flow import flow
+from utils.status import Tone
+
+Field = Literal["nfe", "date"]
+_ALERT_BORDER = theme.BORDER_ALERT
+_LOCKED_BORDER = theme.BANNER["info"][1]  # the system date, as in the design
+
+
+def _tone_color(tone: Tone) -> str:
+    return theme.TEXT_MUTED if tone is Tone.NEUTRAL else theme.STATUS[tone.value][0]
+
+
+class _Input(ctk.CTkFrame):
+    """A label over an entry that applies a mask while typing and hands the text over on Enter or when the focus
+    leaves it, with the origin of the value under it. The design puts the origin beside the label, but the panel
+    beside the list has no room for "do sistema, não é alterada" there."""
+
+    def __init__(self, parent, title: str, placeholder: str, apply_mask: Callable[[str], str],
+                 on_commit: Callable[[str], None]):
+        super().__init__(parent, fg_color=theme.TRANSPARENT)
+        self._mask = apply_mask
+        self._on_commit = on_commit
+        ctk.CTkLabel(
+            self, text=title, text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM),
+        ).pack(anchor="w")
+        self._text = ctk.StringVar(self)
+        self._text.trace_add("write", lambda *_: self._apply_mask())
+        self.entry = ctk.CTkEntry(
+            self, textvariable=self._text, height=38, placeholder_text=placeholder, corner_radius=theme.RADIUS_INPUT,
+            border_width=1, fg_color=theme.INPUT_BG, border_color=theme.BORDER_INPUT, text_color=theme.TEXT,
+            placeholder_text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_INPUT, mono=True),
+        )
+        self.entry.pack(fill="x", pady=(6, 0))
+        self.origin = ctk.CTkLabel(self, text="", anchor="w", height=18, font=theme.font(theme.FONT_SIZE_XS))
+        self.origin.pack(fill="x", pady=(2, 0))
+        self.entry.bind("<Return>", lambda _event: self.commit())
+        self.entry.bind("<FocusOut>", lambda _event: self.commit())
+
+    def _apply_mask(self) -> None:
+        text = self._text.get()
+        masked = self._mask(text)
+        if masked != text:  # setting the same text again would fire the trace once more
+            self._text.set(masked)
+            self.entry.icursor("end")
+
+    def pending(self) -> str | None:
+        """The text to apply, or None when the field is locked."""
+        return self._text.get() if str(self.entry.cget("state")) == "normal" else None
+
+    def commit(self, text: str | None = None) -> None:
+        text = self.pending() if text is None else text
+        if text is not None:
+            self._on_commit(text)
+
+    def set_value(self, text: str, locked: bool) -> None:
+        self.entry.configure(state="normal")
+        self._text.set(text)
+        if not text:  # CTkEntry shows its placeholder only when emptied through it
+            self.entry.delete(0, "end")
+        self.entry.configure(state="readonly" if locked else "normal")
+
+    def set_origin(self, text: str, color: str, border: str) -> None:
+        self.origin.configure(text=text, text_color=color)
+        self.entry.configure(border_color=border)
+
+
+class PhotoFields(ctk.CTkFrame):
+    """The NF-e and the delivery date of the open photo with their origins (R11, R12), the dates already used
+    in the review and the date hint from the file name (R13)."""
+
+    def __init__(self, parent, on_nfe: Callable[[str], None], on_date: Callable[[str], None],
+                 on_pick_date: Callable[[date], None]):
+        super().__init__(parent, fg_color=theme.TRANSPARENT)
+        self._on_pick_date = on_pick_date
+        self._fields: Fields | None = None
+        self._errors: dict[Field, str] = {}
+        self._flow_job: str | None = None
+        row = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
+        row.pack(fill="x")
+        row.grid_columnconfigure((0, 1), weight=1, uniform="field")
+        self._nfe = _Input(row, "NF-e", "Digite a NF-e", nfe_mask, on_nfe)
+        self._nfe.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self._date = _Input(row, "Data de entrega", "DD/MM/AAAA", date_mask, on_date)
+        self._date.grid(row=0, column=1, sticky="ew", padx=(6, 0))
+        self._dates = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT, height=28)
+        self._dates.pack(fill="x", pady=(6, 0))
+        self._dates.bind("<Configure>", lambda _event: self._schedule_flow())
+        self._dates_title = ctk.CTkLabel(
+            self._dates, text="Datas do lote:", text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM),
+        )
+        self._date_items: list = [self._dates_title]
+        self._hint = ctk.CTkLabel(
+            self, text="", image=get_icon("clock", 13, theme.TEXT_MUTED), compound="left", anchor="w",
+            text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM),
+        )
+
+    # ------------------------------------------------------------------
+
+    def show(self, fields: Fields, values: bool) -> None:
+        """Draws the fields of the open photo. The entries are rewritten only with `values` (another photo, or
+        a value just applied), so a redraw of the list never overwrites what is being typed."""
+        if values:
+            self._errors.clear()
+            self._nfe.set_value(fields.nfe, locked=False)
+            self._date.set_value(fields.date, locked=fields.date_locked)
+        self._fields = fields
+        self._draw_origins()
+        self._draw_dates(fields.batch_dates)
+        if fields.hint:
+            self._hint.configure(text=f"  {fields.hint}")
+            self._hint.pack(fill="x", pady=(8, 0))
+        else:
+            self._hint.pack_forget()
+
+    def show_error(self, field: Field, message: str) -> None:
+        """A refused value: the message takes the place of the origin until a value is applied."""
+        self._errors[field] = message
+        self._draw_origins()
+
+    def _draw_origins(self) -> None:
+        fields = self._fields
+        if fields is None:
+            return
+        error = theme.STATUS["error"][0]
+        nfe_text, nfe_tone = fields.nfe_origin
+        if "nfe" in self._errors:
+            self._nfe.set_origin(self._errors["nfe"], error, error)
+        else:
+            self._nfe.set_origin(nfe_text, _tone_color(nfe_tone),
+                                 _ALERT_BORDER if fields.nfe_alert else theme.BORDER_INPUT)
+        date_text, date_tone = fields.date_origin
+        if "date" in self._errors:
+            self._date.set_origin(self._errors["date"], error, error)
+        else:
+            self._date.set_origin(date_text, _tone_color(date_tone),
+                                  _LOCKED_BORDER if fields.date_locked else theme.BORDER_INPUT)
+
+    def _draw_dates(self, dates: tuple[date, ...]) -> None:
+        shown = [item.cget("text") for item in self._date_items[1:]]
+        wanted = [f"{key}  {short(value)}" for key, value in enumerate(dates, start=1)]
+        if shown != wanted:  # rebuilding the buttons on every redraw would flicker
+            for item in self._date_items[1:]:
+                item.destroy()
+            self._date_items = [self._dates_title, *(
+                ctk.CTkButton(
+                    self._dates, text=text, width=0, height=28, corner_radius=6, border_width=1,
+                    fg_color=theme.TRANSPARENT, hover_color=theme.SURFACE_2, border_color=theme.BORDER_INPUT,
+                    text_color=theme.TEXT, font=theme.font(theme.FONT_SIZE_SM, mono=True),
+                    command=lambda v=value: self._on_pick_date(v),
+                )
+                for text, value in zip(wanted, dates)
+            )]
+            # A new button gets its size only once drawn: lay the line out again then, or they pile up.
+            for button in self._date_items[1:]:
+                button.bind("<Configure>", lambda _event: self._schedule_flow(), add="+")
+            self._schedule_flow()
+        locked = self._fields is not None and self._fields.date_locked
+        for button in self._date_items[1:]:
+            button.configure(state="disabled" if locked else "normal")
+
+    def _schedule_flow(self) -> None:
+        if self._flow_job is None:
+            self._flow_job = self.after_idle(self._flow)
+
+    def _flow(self) -> None:
+        self._flow_job = None
+        flow(self._dates, self._date_items, theme.SPACE_XS)
+
+    def clear(self) -> None:
+        self._fields = None
+        self._errors.clear()
+        self._nfe.set_value("", locked=True)
+        self._date.set_value("", locked=True)
+        self._nfe.set_origin("", theme.TEXT_MUTED, theme.BORDER_INPUT)
+        self._date.set_origin("", theme.TEXT_MUTED, theme.BORDER_INPUT)
+        self._draw_dates(())
+        self._hint.pack_forget()
+
+    def commit_pending(self) -> None:
+        """Applies what is typed in the fields, before another photo is opened. Both are read first: applying
+        one redraws the fields, which would overwrite the other."""
+        nfe, typed_date = self._nfe.pending(), self._date.pending()
+        self._nfe.commit(nfe)
+        self._date.commit(typed_date)
+
+    def clear_error(self, field: Field) -> None:
+        if self._errors.pop(field, None) is not None:
+            self._draw_origins()
+
+    def focus_field(self, field: Field) -> None:
+        (self._nfe if field == "nfe" else self._date).entry.focus_set()
+
+    def destroy(self) -> None:
+        if self._flow_job is not None:
+            self.after_cancel(self._flow_job)
+            self._flow_job = None
+        super().destroy()

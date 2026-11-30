@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Callable
 
 import customtkinter as ctk
@@ -5,6 +6,7 @@ import customtkinter as ctk
 from conference.labels import status_tone
 from conference.photo import Status
 from ui import theme
+from ui.conference.photo_fields import PhotoFields
 from ui.icons import get_icon
 from ui.widgets.image_view import ImageView
 from ui.workers.images import Prepared
@@ -26,10 +28,12 @@ def _nav_button(parent, icon: str, command: Callable[[], None]) -> ctk.CTkButton
 
 
 class PhotoPanel(ctk.CTkFrame):
-    """The open photo (R9, R10): its invoice and status, the whole photo upright (what goes to the portal; the
-    strip only serves to find the date box), and the date box enlarged. The fields come in the next step (6d-2b)."""
+    """The open photo (R9–R13): its invoice and status, the whole photo upright (what goes to the portal; the
+    strip only serves to find the date box), the date box enlarged and, beside it, the fields."""
 
-    def __init__(self, parent, on_previous: Callable[[], None], on_next: Callable[[], None]):
+    def __init__(self, parent, on_previous: Callable[[], None], on_next: Callable[[], None],
+                 on_nfe: Callable[[str], None], on_date: Callable[[str], None],
+                 on_pick_date: Callable[[date], None]):
         super().__init__(
             parent, fg_color=theme.SURFACE, border_color=theme.BORDER, border_width=1, corner_radius=theme.RADIUS_CARD,
         )
@@ -39,7 +43,11 @@ class PhotoPanel(ctk.CTkFrame):
         self._build_header(inner, on_previous, on_next)
         self._preview = ImageView(inner, bg=theme.SURFACE_2, corner_radius=theme.RADIUS_INPUT)
         self._preview.pack(fill="both", expand=True, pady=(12, 0))
-        self._build_date(inner)
+        row = ctk.CTkFrame(inner, fg_color=theme.TRANSPARENT)
+        row.pack(fill="x", pady=(12, 0))
+        self._build_date(row)
+        self.fields = PhotoFields(row, on_nfe=on_nfe, on_date=on_date, on_pick_date=on_pick_date)
+        self.fields.pack(side="left", fill="x", expand=True, anchor="n", padx=(14, 0))
         self.clear()
 
     def _build_header(self, parent, on_previous, on_next) -> None:
@@ -61,7 +69,7 @@ class PhotoPanel(ctk.CTkFrame):
 
     def _build_date(self, parent) -> None:
         box = ctk.CTkFrame(parent, fg_color=theme.TRANSPARENT)
-        box.pack(fill="x", pady=(12, 0))
+        box.pack(side="left", anchor="n")
         ctk.CTkLabel(
             box, text="Data escrita no canhoto (recorte)", text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM),
         ).pack(anchor="w")
@@ -82,6 +90,7 @@ class PhotoPanel(ctk.CTkFrame):
         self._position.configure(text="")
         self._preview.set_text(_EMPTY)
         self._date.set_text("")
+        self.fields.clear()
 
     def show_photo(self, title: str, status: Status, name: str, position: str) -> None:
         """The header of the open photo: kept up to date when its status changes.

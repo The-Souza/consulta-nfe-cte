@@ -2,6 +2,7 @@ import dataclasses
 import logging
 import threading
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 from tkinter import filedialog
 from typing import Callable
@@ -12,7 +13,9 @@ import local_config
 from conference import progress
 from conference.batch import Batch, Chip, neighbors, reloaded, step_from
 from conference.folders import WorkFolder, snapshot
-from conference.labels import chip_tone, panel_title, position_label
+from conference.dates import DateError, parse_date
+from conference.labels import chip_tone, fields_of, panel_title, position_label
+from conference.nfe import NfeError, parse_nfe
 from conference.photo import Photo
 from ui import theme
 from ui.conference.batch_bar import BatchBar
@@ -119,7 +122,10 @@ class ConferenceView(ctk.CTkFrame):
         )
         self.card.pack(side="left", fill="y")
         self.card.pack_propagate(False)
-        self.panel = PhotoPanel(self.content, on_previous=lambda: self._step(-1), on_next=lambda: self._step(1))
+        self.panel = PhotoPanel(
+            self.content, on_previous=lambda: self._step(-1), on_next=lambda: self._step(1),
+            on_nfe=self._commit_nfe, on_date=self._commit_date, on_pick_date=self._pick_date,
+        )
         self.panel.pack(side="left", fill="both", expand=True, padx=(theme.SPACE_LG, 0))
         self.chips = FilterChips(
             self.card, on_pick=self._on_chip, chips=[(chip.name, chip.label) for chip in Chip],
@@ -419,9 +425,13 @@ class ConferenceView(ctk.CTkFrame):
         """Opens a photo in the panel; its images come from memory at once or from the image worker (R9, R10)."""
         if self._images is None or self._work is None:
             return
+        if self._current is not None and name != self._current:
+            # A click on the list takes no focus: what is typed in the fields is applied to the photo left behind.
+            self.panel.fields.commit_pending()
         self._current = name
         self.list.set_current(name)
         self._show_header()
+        self._show_fields(values=True)
         shown = [photo.name for photo, _ in self._batch.rows(self._chip)]
         kept = self._images.cached(name)
         if kept is None:
@@ -439,6 +449,60 @@ class ConferenceView(ctk.CTkFrame):
         self.panel.show_photo(
             panel_title(photo), self._batch.status(photo.name), photo.name, position_label(at, len(shown)),
         )
+        self._show_fields(values=False)
+
+    # ------------------------------------------------------------------
+    # FIELDS
+    # ------------------------------------------------------------------
+
+    def _show_fields(self, values: bool) -> None:
+        """The fields of the open photo; `values` rewrites the entries (another photo, or a value applied)."""
+        photo = self._batch.photo(self._current)
+        status = self._batch.status(photo.name)
+        self.panel.fields.show(fields_of(photo, status, self._batch.batch_dates()), values)
+
+    def _commit_nfe(self, text: str) -> None:
+        """A new number is a new invoice: the photo goes back to "A conferir" (R11)."""
+        if self._current is None:
+            return
+        try:
+            nfe = parse_nfe(text)
+        except NfeError as error:
+            self.panel.fields.show_error("nfe", str(error))
+            return
+        photo = self._batch.photo(self._current)
+        if nfe == photo.nfe:  # the focus only passed by: nothing to redraw
+            self.panel.fields.clear_error("nfe")
+            return
+        photo.set_nfe(nfe)
+        self._field_applied()
+
+    def _commit_date(self, text: str) -> None:
+        if self._current is None or self._batch.photo(self._current).date_locked:
+            return
+        try:
+            value = parse_date(text, date.today())
+        except DateError as error:
+            self.panel.fields.show_error("date", str(error))
+            return
+        photo = self._batch.photo(self._current)
+        if value == photo.typed_date:
+            self.panel.fields.clear_error("date")
+            return
+        photo.set_typed_date(value)
+        self._field_applied()
+
+    def _pick_date(self, value: date) -> None:
+        """A date already used in the review (R13); a system date is never changed (R14)."""
+        if self._current is None or self._batch.photo(self._current).date_locked:
+            return
+        self._batch.photo(self._current).set_typed_date(value)
+        self._field_applied()
+
+    def _field_applied(self) -> None:
+        self._schedule_save()
+        self._render()
+        self._show_fields(values=True)
 
     def _on_images(self, name: str, prepared: Prepared) -> None:
         if self._destroyed or self._work is None:
@@ -498,6 +562,8 @@ class ConferenceView(ctk.CTkFrame):
         if self._batch.apply_date(self._checked, value):
             self._schedule_save()
         self._render()
+        if self._current in self._checked:
+            self._show_fields(values=True)
 
     def _confirm_checked(self) -> None:
         """Only the photos with an invoice number and a date are confirmed (R8)."""

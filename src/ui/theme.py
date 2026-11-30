@@ -13,6 +13,7 @@ SURFACE_2 = "#2a2a2e"
 INPUT_BG = "#141416"
 BORDER = "#34343a"
 BORDER_INPUT = "#3a3a40"
+BORDER_ALERT = "#a8473f"  # a field that needs attention (an unread or duplicate number)
 
 # Text
 TEXT = "#ededef"
