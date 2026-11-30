@@ -38,7 +38,7 @@ class TestRoundTrip:
         assert load(tmp_path) == {"b.jpg": bare}
 
     def test_discarded_photos_are_not_kept(self, tmp_path):
-        """They left entrada/, so there is nothing to resume for them."""
+        """They left the work folder, so there is nothing to resume for them."""
         gone = Photo(name="c.jpg", file_hash="h", discarded=True)
         save(tmp_path, [full_photo(), gone])
         assert list(load(tmp_path)) == ["a.jpg"]

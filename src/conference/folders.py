@@ -1,4 +1,5 @@
-"""The work folder of the review: photos go into entrada/, discarded ones to descartadas/.
+"""The work folder of the review: the folder the photos are in, picked by the user (D2). Discarded photos go to
+descartadas/ inside it, which the listing does not enter.
 
 Nothing is ever deleted or overwritten: photos are copied in and moved out.
 """
@@ -9,13 +10,12 @@ from pathlib import Path
 
 from utils.files import free_path
 
-INPUT_FOLDER = "entrada"
 DISCARDED_FOLDER = "descartadas"
 PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png")
 
 
 def snapshot(paths: Iterable[Path]) -> dict[str, tuple[int, int]]:
-    """Name → (size, modification time) of each photo: a cheap way to tell whether entrada/ changed
+    """Name → (size, modification time) of each photo: a cheap way to tell whether the folder changed
     without hashing every file. A file gone since the listing is left out."""
     result = {}
     for path in paths:
@@ -27,34 +27,27 @@ def snapshot(paths: Iterable[Path]) -> dict[str, tuple[int, int]]:
     return result
 
 
-def work_root(picked: Path) -> Path:
-    """The work folder for a folder the user picked: picking entrada/ itself means the folder above it, so
-    the photos are not looked for in entrada/entrada/."""
-    return picked.parent if picked.name.casefold() == INPUT_FOLDER else picked
-
-
 class WorkFolder:
     def __init__(self, root: Path):
         self.root = root
-        self.inputs_dir = root / INPUT_FOLDER
+        self.inputs_dir = root  # where the photos are: the picked folder itself
         self.discarded_dir = root / DISCARDED_FOLDER
 
     def ensure(self) -> None:
-        """Creates the subfolders that are missing."""
-        for folder in (self.inputs_dir, self.discarded_dir):
-            folder.mkdir(parents=True, exist_ok=True)
+        """Creates the subfolder that is missing."""
+        self.discarded_dir.mkdir(parents=True, exist_ok=True)
 
     def inputs(self) -> list[Path]:
-        """The photos in entrada/, without subfolders, in name order ignoring case."""
+        """The photos in the folder, without subfolders, in name order ignoring case."""
         if not self.inputs_dir.is_dir():
             return []
         photos = [p for p in self.inputs_dir.iterdir() if p.is_file() and p.suffix.lower() in PHOTO_EXTENSIONS]
         return sorted(photos, key=lambda p: p.name.casefold())
 
     def copy_in(self, sources: Iterable[Path]) -> list[Path]:
-        """Copies photos into entrada/ (the originals stay where they were) and returns the new paths.
+        """Copies photos into the folder (the originals stay where they were) and returns the new paths.
 
-        A photo already in entrada/ is skipped instead of being copied next to itself.
+        A photo already in the folder is skipped instead of being copied next to itself.
         """
         copied = []
         for source in sources:
@@ -66,7 +59,7 @@ class WorkFolder:
         return copied
 
     def discard(self, name: str) -> Path:
-        """Moves a photo from entrada/ to descartadas/ and returns where it went."""
+        """Moves a photo to descartadas/ and returns where it went."""
         source = self.inputs_dir / name
         if not source.is_file():
             raise FileNotFoundError(source)

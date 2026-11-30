@@ -6,7 +6,8 @@ from ui import theme
 from ui.icons import get_icon
 
 _TEXT = (
-    "Jogue as fotos do WhatsApp e as capturas de tela na pasta Canhotos\\entrada, de vários dias misturados. "
+    "Jogue as fotos do WhatsApp e as capturas de tela numa pasta, de vários dias misturados, e selecione essa "
+    "pasta. "
     "As datas você define na conferência. O app lê o número da NF-e de cada foto (.jpg, .jpeg ou .png) "
     "assim que a pasta é carregada."
 )

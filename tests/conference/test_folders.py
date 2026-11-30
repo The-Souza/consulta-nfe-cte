@@ -1,10 +1,11 @@
 import pytest
 
-from conference.folders import WorkFolder, snapshot, work_root
+from conference.folders import WorkFolder, snapshot
 
 
 @pytest.fixture
 def work(tmp_path) -> WorkFolder:
+    (tmp_path / "Canhotos").mkdir()
     folder = WorkFolder(tmp_path / "Canhotos")
     folder.ensure()
     return folder
@@ -16,16 +17,21 @@ def put(folder, name: str, content: bytes = b"photo"):
     return path
 
 
-class TestWorkRoot:
-    def test_a_regular_folder_is_the_work_folder(self, tmp_path):
-        assert work_root(tmp_path / "Canhotos") == tmp_path / "Canhotos"
+class TestPickedFolder:
+    """The picked folder is where the photos are (D2): a folder that already has them shows them at once."""
 
-    @pytest.mark.parametrize("name", ["entrada", "Entrada", "ENTRADA"])
-    def test_picking_entrada_itself_uses_the_folder_above(self, tmp_path, name):
-        assert work_root(tmp_path / "Canhotos" / name) == tmp_path / "Canhotos"
+    def test_the_photos_are_read_from_the_picked_folder_itself(self, tmp_path):
+        put(tmp_path, "a.jpg")
+        work = WorkFolder(tmp_path)
+        assert work.inputs_dir == tmp_path
+        assert [p.name for p in work.inputs()] == ["a.jpg"]
 
-    def test_a_name_that_only_contains_entrada_is_kept(self, tmp_path):
-        assert work_root(tmp_path / "entradas") == tmp_path / "entradas"
+    def test_an_old_entrada_folder_is_just_a_folder_with_photos(self, tmp_path):
+        """Picked once by whoever used the alphas: its photos and saved progress are read where they are."""
+        entrada = tmp_path / "Canhotos" / "entrada"
+        entrada.mkdir(parents=True)
+        put(entrada, "a.jpg")
+        assert [p.name for p in WorkFolder(entrada).inputs()] == ["a.jpg"]
 
 
 class TestSnapshot:
@@ -50,11 +56,11 @@ class TestSnapshot:
 
 
 class TestEnsure:
-    def test_creates_the_input_and_discarded_folders(self, tmp_path):
+    def test_creates_the_discarded_folder_inside_and_no_entrada(self, tmp_path):
         work = WorkFolder(tmp_path / "Canhotos")
         work.ensure()
-        assert work.inputs_dir == tmp_path / "Canhotos" / "entrada" and work.inputs_dir.is_dir()
         assert work.discarded_dir == tmp_path / "Canhotos" / "descartadas" and work.discarded_dir.is_dir()
+        assert not (tmp_path / "Canhotos" / "entrada").exists()
 
     def test_running_again_keeps_what_is_there(self, work):
         put(work.inputs_dir, "a.jpg")
@@ -77,7 +83,13 @@ class TestInputs:
         put(work.inputs_dir / "renomeadas", "1.jpg")
         assert [p.name for p in work.inputs()] == ["a.jpg"]
 
-    def test_a_missing_input_folder_has_no_photos(self, tmp_path):
+    def test_a_discarded_photo_leaves_the_list(self, work):
+        put(work.inputs_dir, "a.jpg")
+        put(work.inputs_dir, "b.jpg")
+        work.discard("b.jpg")
+        assert [p.name for p in work.inputs()] == ["a.jpg"]
+
+    def test_a_missing_folder_has_no_photos(self, tmp_path):
         assert WorkFolder(tmp_path / "missing").inputs() == []
 
 
@@ -94,7 +106,7 @@ class TestCopyIn:
         assert copied == [work.inputs_dir / "a (2).jpg"]
         assert (work.inputs_dir / "a.jpg").read_bytes() == b"already here"
 
-    def test_a_photo_already_in_the_input_folder_is_not_copied_again(self, work):
+    def test_a_photo_already_in_the_work_folder_is_not_copied_again(self, work):
         inside = put(work.inputs_dir, "a.jpg")
         assert work.copy_in([inside]) == []
         assert [p.name for p in work.inputs()] == ["a.jpg"]

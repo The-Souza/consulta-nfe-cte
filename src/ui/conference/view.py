@@ -11,7 +11,7 @@ import customtkinter as ctk
 import local_config
 from conference import progress
 from conference.batch import Batch, Chip, neighbors, step_from
-from conference.folders import INPUT_FOLDER, WorkFolder, snapshot, work_root
+from conference.folders import WorkFolder, snapshot
 from conference.labels import chip_tone, panel_title, position_label
 from conference.photo import Photo
 from ui import theme
@@ -36,7 +36,7 @@ _LIST_WIDTH = 520  # the list beside the photo panel, as in the design
 _RENDER_INTERVAL_MS = 250
 _SAVE_DELAY_MS = 500
 _PHOTO_TYPES = [("Fotos", "*.jpg *.jpeg *.png")]
-_EMPTY_LIST = "Nenhuma foto na pasta entrada. Use “Adicionar fotos” ou jogue as fotos lá."
+_EMPTY_LIST = "Nenhuma foto nesta pasta. Use “Adicionar fotos” ou jogue as fotos nela."
 _READING = "Lendo as fotos…"
 _CANCELLED_LIST = "Leitura cancelada."
 _CANCELLED = "Leitura cancelada. As fotos que faltaram são lidas ao abrir o Upload de novo."
@@ -47,7 +47,7 @@ _SAVE_FAILED = "Não foi possível salvar o andamento da conferência agora. Ele
 _SWITCH_BLOCKED = (
     "Não foi possível salvar o andamento desta pasta, então a pasta não foi trocada. Tente de novo em instantes."
 )
-_COPY_FAILED = "Não foi possível copiar as fotos para a pasta entrada."
+_COPY_FAILED = "Não foi possível copiar as fotos para a pasta."
 
 
 def _prepared(root: Path) -> tuple[WorkFolder | None, str | None]:
@@ -83,8 +83,8 @@ class ConferenceView(ctk.CTkFrame):
         self._loading = False
         self._replace = True  # the running load reads the whole folder (not only added photos)
         self._stop: threading.Event | None = None
-        self._snapshot: dict[str, tuple[int, int]] = {}  # entrada/ as of the last finished load
-        self._load_snapshot: dict[str, tuple[int, int]] = {}  # entrada/ as the running load listed it
+        self._snapshot: dict[str, tuple[int, int]] = {}  # the folder as of the last finished load
+        self._load_snapshot: dict[str, tuple[int, int]] = {}  # the folder as the running load listed it
         self._added: list[Path] = []
         self._render_job: str | None = None
         self._save_job: str | None = None
@@ -129,7 +129,7 @@ class ConferenceView(ctk.CTkFrame):
             self.card, on_toggle=self._toggle, on_toggle_all=self._toggle_all, on_open=self._open_photo,
         )
         self.list.pack(fill="both", expand=True, padx=1, pady=(0, theme.SPACE_SM))
-        # Photos dropped in entrada/ through the Explorer show up when the window gets the focus back.
+        # Photos dropped in the folder through the Explorer show up when the window gets the focus back.
         self._top = self.winfo_toplevel()
         self._focus_binding = self._top.bind("<FocusIn>", self._on_focus, add="+")
         self._open(local_config.work_folder())
@@ -168,7 +168,7 @@ class ConferenceView(ctk.CTkFrame):
         )
         if not picked:
             return
-        root = work_root(Path(picked))
+        root = Path(picked)
         work, problem = _prepared(root)
         if work is None:
             # A folder that does not work is never saved, and the one already open stays on screen.
@@ -228,14 +228,14 @@ class ConferenceView(ctk.CTkFrame):
         self._read_folder(progress.load(work.inputs_dir))
 
     def _folder_label(self, detail: str) -> str:
-        return f" {self._work.root.name}\\{INPUT_FOLDER}  ·  {detail}"
+        return f" {self._work.root.name}  ·  {detail}"
 
     # ------------------------------------------------------------------
     # LOADING
     # ------------------------------------------------------------------
 
     def _read_folder(self, saved: dict[str, Photo]) -> None:
-        """Reads entrada/ again: saved photos that did not change are kept, the rest is read (R2, R3)."""
+        """Reads the folder again: saved photos that did not change are kept, the rest is read (R2, R3)."""
         files = self._work.inputs()
         self._load_snapshot = snapshot(files)
         self._load(files, saved, replace=True)
@@ -295,7 +295,7 @@ class ConferenceView(ctk.CTkFrame):
         if self._destroyed:
             return
         if self._replace:
-            self._batch = Batch(photos)  # photos no longer in entrada/ are dropped (R3)
+            self._batch = Batch(photos)  # photos no longer in the folder are dropped (R3)
             self._schedule_save()
         self._render()
 
@@ -331,7 +331,7 @@ class ConferenceView(ctk.CTkFrame):
             self.banner.show(Tone.WARNING, _OCR_MISSING)
         self._render()
         if finished:
-            # Photos dropped in entrada/ during the load: the focus came back while it ran and was ignored.
+            # Photos dropped in the folder during the load: the focus came back while it ran and was ignored.
             self._on_focus()
 
     def _render(self) -> None:
@@ -343,7 +343,7 @@ class ConferenceView(ctk.CTkFrame):
             self._on_chip(Chip.ALL.name)  # e.g. the last photo of "Sem data" got a date
             return
         self.chips.set_counts({chip.name: count for chip, count in counts.items()})
-        self._checked &= {photo.name for photo in self._batch.visible()}  # photos gone from entrada/
+        self._checked &= {photo.name for photo in self._batch.visible()}  # photos gone from the folder
         # On a first open nothing is known yet: the list waits for the first photo instead of calling it empty.
         empty = _READING if self._loading else _CANCELLED_LIST if self._cancelled else _EMPTY_LIST
         rows = self._batch.rows(self._chip)
@@ -354,7 +354,7 @@ class ConferenceView(ctk.CTkFrame):
             count = len(self._batch)
             self.btn_folder.configure(text=self._folder_label(f"{count} foto" if count == 1 else f"{count} fotos"))
         if self._current not in {photo.name for photo in self._batch.visible()}:
-            self._current = None  # left entrada/
+            self._current = None  # left the folder
         if self._current is None and rows:
             self._open_photo(rows[0][0].name)
         elif self._current is None:
