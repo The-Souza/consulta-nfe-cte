@@ -6,6 +6,7 @@ import customtkinter as ctk
 from PIL import Image, ImageDraw
 
 from ui import theme
+from ui.widgets.flow import flow
 from utils.search_results import CHIPS
 from utils.status import Tone
 
@@ -89,23 +90,7 @@ class FilterChips(ctk.CTkFrame):
     def _flow(self) -> None:
         """Lays the chips out in lines that fit the width (wrap mode)."""
         self._flow_job = None
-        width = self.winfo_width()
-        if width <= 1:
-            return
-        # winfo sizes are physical pixels; place() and height= take logical ones (CTk applies the zoom).
-        scaling = ctk.ScalingTracker.get_widget_scaling(self)
-        gap = theme.SPACE_SM * scaling
-        x = y = line_height = 0
-        for button in self._buttons.values():
-            w, h = button.winfo_reqwidth(), button.winfo_reqheight()
-            if x and x + w > width:
-                x, y, line_height = 0, y + line_height + gap, 0
-            button.place(x=x / scaling, y=y / scaling)
-            x += w + gap
-            line_height = max(line_height, h)
-        height = round((y + line_height) / scaling)
-        if height != self.cget("height"):  # the same height makes no new <Configure>, so no loop
-            self.configure(height=height)
+        flow(self, self._buttons.values(), theme.SPACE_SM)
 
     def destroy(self) -> None:
         if self._flow_job is not None:
