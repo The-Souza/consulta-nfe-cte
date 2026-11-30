@@ -17,10 +17,10 @@ _PAD_X = 10
 
 
 class BatchBar(ctk.CTkFrame):
-    """"N selecionadas · Marcar conferidas" over "Aplicar data: [14/11] [15/11]…" (R8), shown with a selection.
+    """"N selecionadas" over "Aplicar data: [14/11] [15/11]… · Marcar conferidas" (R8), shown with a selection.
 
     In two lines: the list beside the photo is too narrow for one, and the last button was squeezed out. The
-    dates wrap to more lines when they do not fit (up to nine)."""
+    action sits at the bottom right; the dates wrap to more lines left of it when they do not fit (up to nine)."""
 
     def __init__(self, parent, on_apply: Callable[[date], None], on_confirm: Callable[[], None],
                  on_clear: Callable[[], None]):
@@ -30,17 +30,19 @@ class BatchBar(ctk.CTkFrame):
         self._flow_job: str | None = None
         top = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
         top.pack(fill="x", padx=(_PAD_X, 6), pady=(6, 0))
-        # The buttons are packed first: when the line is short of room, pack takes it from the last widget packed,
-        # and the count is the one that can shrink.
+        # Packed first: when the line is short of room, pack takes it from the last widget packed.
         ctk.CTkButton(
             top, text="", image=get_icon("x", 14, _TEXT), width=26, height=26, corner_radius=6,
             fg_color=theme.TRANSPARENT, hover_color=_OUTLINE, command=on_clear,
         ).pack(side="right")
-        self._button(top, "Marcar conferidas", on_confirm).pack(side="right", padx=(0, theme.SPACE_XS))
         self._label = ctk.CTkLabel(top, text="", text_color=_TEXT, font=theme.font(theme.FONT_SIZE_SM, "bold"))
         self._label.pack(side="left")
-        self._date_row = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT, height=26)
-        self._date_row.pack(fill="x", padx=_PAD_X, pady=(theme.SPACE_XS, 8))
+        # The action at the bottom right, beside the dates, which wrap in the room left of it.
+        bottom = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
+        bottom.pack(fill="x", padx=_PAD_X, pady=(theme.SPACE_XS, 8))
+        self._button(bottom, "Marcar conferidas", on_confirm).pack(side="right", anchor="s", padx=(theme.SPACE_SM, 0))
+        self._date_row = ctk.CTkFrame(bottom, fg_color=theme.TRANSPARENT, height=26)
+        self._date_row.pack(side="left", fill="x", expand=True, anchor="n")
         self._date_row.bind("<Configure>", lambda _event: self._schedule_flow())
         self._title = ctk.CTkLabel(
             self._date_row, text="Aplicar data:", text_color=_TEXT, font=theme.font(theme.FONT_SIZE_SM),
