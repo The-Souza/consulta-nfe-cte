@@ -48,7 +48,7 @@ class SystemInfo:
 
 @dataclass
 class Photo:
-    name: str  # file name in entrada/, the key of the photo
+    name: str  # file name in the work folder, the key of the photo
     file_hash: str
     nfe: int | None = None
     nfe_source: NfeSource | None = None

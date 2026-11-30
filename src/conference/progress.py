@@ -1,4 +1,4 @@
-"""The review progress in entrada/.conferencia.json, so closing and reopening the app resumes the review.
+"""The review progress in .conferencia.json in the work folder, so closing and reopening the app resumes the review.
 
 Only data is kept, never images: the crops are rebuilt when a photo is opened. A missing, broken or
 other-version file never stops the screen: the photos are simply read again.
@@ -135,7 +135,7 @@ def _typed_by_user(photo: Photo) -> bool:
 
 
 def reconcile(saved: dict[str, Photo], files: Iterable[Path]) -> tuple[list[Photo], list[Path]]:
-    """Splits the photos in entrada/ into those whose saved progress still holds (same content) and those to
+    """Splits the photos in the work folder into those whose saved progress still holds (same content) and those to
     read again (new or changed). Saved photos no longer in the folder are dropped.
 
     Two saved photos keep their review although their content cannot be matched, because reading them again
