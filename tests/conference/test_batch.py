@@ -2,7 +2,7 @@ from datetime import date, datetime
 
 import pytest
 
-from conference.batch import Batch, Chip, DuplicateUnresolved, MissingField, neighbors, step_from
+from conference.batch import Batch, Chip, DuplicateUnresolved, MissingField, neighbors, reloaded, step_from
 from conference.photo import Photo, Status, SystemInfo
 
 D13, D14, D15 = date(2026, 11, 13), date(2026, 11, 14), date(2026, 11, 15)
@@ -32,6 +32,69 @@ class TestOrderAndAdd:
         b = batch(p("a.jpg", nfe=1))
         b.add(p("a.jpg", nfe=2))
         assert len(b) == 1 and b.photo("a.jpg").nfe == 2
+
+
+class TestDrop:
+    def test_drops_the_given_photos_and_keeps_the_rest_in_order(self):
+        """A cancelled reload: photos whose file changed and were never read again leave the list (#67)."""
+        b = batch(p("a.jpg"), p("b.jpg"), p("c.jpg"))
+        b.drop({"b.jpg", "gone.jpg"})
+        assert [x.name for x in b.visible()] == ["a.jpg", "c.jpg"]
+
+
+class TestReloaded:
+    """A reload works on copies of the photos (#47): what the user changed on screen meanwhile must survive it."""
+
+    def test_an_unchanged_photo_keeps_the_object_on_screen_with_what_was_typed(self):
+        on_screen = p("a.jpg", nfe=1)
+        copy = p("a.jpg", nfe=1)
+        on_screen.set_typed_date(D14)  # typed while the folder was being read
+        photos = reloaded([on_screen], known=[copy], listed=["a.jpg"])
+        assert photos == [on_screen] and photos[0] is on_screen
+
+    def test_a_photo_being_read_again_stays_on_screen_until_it_arrives(self):
+        """Its file changed: the open photo does not jump to the first one meanwhile (#59)."""
+        on_screen = p("a.jpg", nfe=1)
+        assert reloaded([on_screen], known=[], listed=["a.jpg"]) == [on_screen]
+
+    def test_a_photo_gone_from_the_folder_is_dropped(self):
+        assert reloaded([p("a.jpg"), p("b.jpg")], known=[p("b.jpg")], listed=["b.jpg"]) == [p("b.jpg")]
+
+    def test_a_known_photo_not_on_screen_comes_from_the_saved_progress(self):
+        """The first load: nothing is on screen yet."""
+        saved = p("a.jpg", nfe=1, typed=D14)
+        assert reloaded([], known=[saved], listed=["a.jpg"]) == [saved]
+
+    def test_a_photo_whose_content_changed_takes_the_reloaded_one(self):
+        on_screen = Photo("a.jpg", "old-hash", nfe=1)
+        copy = Photo("a.jpg", "new-hash", nfe=2)
+        assert reloaded([on_screen], known=[copy], listed=["a.jpg"])[0] is copy
+
+    def test_a_photo_reconcile_unconfirmed_loses_the_confirmation_on_screen_too(self):
+        """Its file was locked while hashed (antivirus, sync): reconcile kept it but asks to confirm it again."""
+        on_screen = p("a.jpg", nfe=1, typed=D14, confirmed=True)
+        copy = p("a.jpg", nfe=1, typed=D14, confirmed=False)
+        photos = reloaded([on_screen], known=[copy], listed=["a.jpg"], confirmed_before={"a.jpg"})
+        assert photos[0] is on_screen
+        assert not on_screen.confirmed and on_screen.typed_date == D14
+
+    def test_a_confirmation_given_during_the_reload_is_kept(self):
+        """The copy was made before the user confirmed the photo: it is unconfirmed only because of that."""
+        on_screen = p("a.jpg", nfe=1, typed=D14, confirmed=True)
+        copy = p("a.jpg", nfe=1, typed=D14, confirmed=False)
+        reloaded([on_screen], known=[copy], listed=["a.jpg"], confirmed_before=set())
+        assert on_screen.confirmed
+
+    def test_known_can_be_any_iterable(self):
+        on_screen = p("a.jpg", nfe=1)
+        photos = reloaded([on_screen], known=(photo for photo in [p("a.jpg", nfe=1)]), listed=["a.jpg"])
+        assert photos == [on_screen]
+
+    def test_a_photo_saved_without_hash_takes_the_reloaded_one(self):
+        """reconcile hashed it now and took its confirmation away: that rule must not be undone."""
+        on_screen = Photo("a.jpg", "", nfe=1, confirmed=True)
+        copy = Photo("a.jpg", "h", nfe=1)
+        assert reloaded([on_screen], known=[copy], listed=["a.jpg"])[0] is copy
 
 
 def test_rows_pair_each_visible_photo_with_its_status_in_order():

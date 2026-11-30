@@ -10,7 +10,7 @@ import customtkinter as ctk
 
 import local_config
 from conference import progress
-from conference.batch import Batch, Chip, neighbors, step_from
+from conference.batch import Batch, Chip, neighbors, reloaded, step_from
 from conference.folders import WorkFolder, snapshot
 from conference.labels import chip_tone, panel_title, position_label
 from conference.photo import Photo
@@ -86,6 +86,11 @@ class ConferenceView(ctk.CTkFrame):
         self._snapshot: dict[str, tuple[int, int]] = {}  # the folder as of the last finished load
         self._load_snapshot: dict[str, tuple[int, int]] = {}  # the folder as the running load listed it
         self._added: list[Path] = []
+        self._listed: list[str] = []  # the files the running load reads, by name
+        self._pending: set[str] = set()  # photos on screen whose changed file is being read again
+        self._confirmed_before: set[str] = set()  # photos confirmed when the running reload copied them
+        self._away = False  # the window lost the focus to another app: getting it back reloads the folder
+        self._away_job: str | None = None  # the check of whether the focus left the window, after a FocusOut
         self._render_job: str | None = None
         self._save_job: str | None = None
         self._dirty = False  # photos changed since the last save
@@ -129,9 +134,13 @@ class ConferenceView(ctk.CTkFrame):
             self.card, on_toggle=self._toggle, on_toggle_all=self._toggle_all, on_open=self._open_photo,
         )
         self.list.pack(fill="both", expand=True, padx=1, pady=(0, theme.SPACE_SM))
-        # Photos dropped in the folder through the Explorer show up when the window gets the focus back.
+        # Photos dropped in the folder through the Explorer show up when the window gets the focus back. Focus
+        # moving between the fields inside the window does not count (#47).
         self._top = self.winfo_toplevel()
-        self._focus_binding = self._top.bind("<FocusIn>", self._on_focus, add="+")
+        self._focus_bindings = {
+            "<FocusIn>": self._top.bind("<FocusIn>", self._on_focus_in, add="+"),
+            "<FocusOut>": self._top.bind("<FocusOut>", self._on_focus_out, add="+"),
+        }
         self._open(local_config.work_folder())
 
     def _build_header(self, main: ctk.CTkFrame) -> None:
@@ -240,7 +249,32 @@ class ConferenceView(ctk.CTkFrame):
         self._load_snapshot = snapshot(files)
         self._load(files, saved, replace=True)
 
-    def _on_focus(self, _event=None) -> None:
+    def _on_focus_out(self, _event=None) -> None:
+        # Within the window the focus lands on another widget right after: only then is it known whether the
+        # window itself lost it.
+        if not self._destroyed and self._away_job is None:
+            self._away_job = self.after_idle(self._check_away)
+
+    def _check_away(self) -> None:
+        self._away_job = None
+        if self._destroyed:
+            return
+        # A native dialog of the app (the file picker) also counts as away: closing it only compares the folder
+        # listing, and reads only what changed.
+        try:
+            away = self._top.focus_get() is None
+        except KeyError:  # a widget Tcl made that tkinter does not know: still inside the window
+            away = False
+        self._away = self._away or away
+
+    def _on_focus_in(self, _event=None) -> None:
+        # While a load runs the folder is not checked: the mark stays, so photos dropped meanwhile are found on
+        # the next focus after a Cancelar too.
+        if self._away and not self._loading:
+            self._away = False
+            self._reload_if_changed()
+
+    def _reload_if_changed(self) -> None:
         if self._work is None or self._loading:
             return
         if not self._work.inputs_dir.is_dir():
@@ -248,8 +282,11 @@ class ConferenceView(ctk.CTkFrame):
             return
         files = self._work.inputs()
         if snapshot(files) != self._snapshot:
-            # Copies: reconcile updates them on the worker thread, never the photos on screen.
-            self._read_folder({photo.name: dataclasses.replace(photo) for photo in self._batch.visible()})
+            # Copies: reconcile updates them on the worker thread, never the photos on screen. Which were
+            # confirmed now tells a confirmation reconcile took away from one given during the read.
+            photos = self._batch.visible()
+            self._confirmed_before = {photo.name for photo in photos if photo.confirmed}
+            self._read_folder({photo.name: dataclasses.replace(photo) for photo in photos})
 
     def _add_photos(self) -> None:
         if self._loading or self._work is None:
@@ -271,6 +308,7 @@ class ConferenceView(ctk.CTkFrame):
     def _load(self, files: Sequence[Path], saved: dict[str, Photo], replace: bool) -> None:
         self._loading = True
         self._replace = replace
+        self._listed = [path.name for path in files]
         self._stop = threading.Event()
         self.btn_folder.configure(text=self._folder_label("lendo…"), state="disabled")
         self._add_style = show_cancel(self.btn_add, self._cancel)
@@ -295,7 +333,9 @@ class ConferenceView(ctk.CTkFrame):
         if self._destroyed:
             return
         if self._replace:
-            self._batch = Batch(photos)  # photos no longer in the folder are dropped (R3)
+            # Photos no longer in the folder are dropped (R3); what was typed during the read is kept (#47).
+            self._batch = Batch(reloaded(self._batch.visible(), photos, self._listed, self._confirmed_before))
+            self._pending = set(self._listed) - {photo.name for photo in photos}
             self._schedule_save()
         self._render()
 
@@ -303,6 +343,7 @@ class ConferenceView(ctk.CTkFrame):
         if self._destroyed:
             return
         self._batch.add(photo)
+        self._pending.discard(photo.name)
         if self._images is not None:
             self._images.forget(photo.name)  # read just now: new or changed content, older images are stale
             if photo.name == self._current:
@@ -325,6 +366,12 @@ class ConferenceView(ctk.CTkFrame):
         else:
             self._snapshot.update(snapshot(self._added))
         self._cancelled = not finished
+        if self._pending:
+            # Cancelled while changed photos were read again: their old number, date and confirmation belong to
+            # another image, so they leave the list until the Upload is opened again (#67).
+            self._batch.drop(self._pending)
+            self._pending = set()
+            self._schedule_save()
         if self._cancelled:
             self.banner.show(Tone.INFO, _CANCELLED)
         if ocr_unavailable:
@@ -332,7 +379,9 @@ class ConferenceView(ctk.CTkFrame):
         self._render()
         if finished:
             # Photos dropped in the folder during the load: the focus came back while it ran and was ignored.
-            self._on_focus()
+            # This checks the folder, so a focus mark left from then must not reload it again mid-typing.
+            self._away = False
+            self._reload_if_changed()
 
     def _render(self) -> None:
         if self._render_job is not None:
@@ -351,7 +400,7 @@ class ConferenceView(ctk.CTkFrame):
         self._update_batch_bar()
         self.bottom.update_summary(self._batch.summary())
         if not self._loading and self._work is not None:
-            count = len(self._batch)
+            count = len(self._batch.visible())  # discarded photos left the folder
             self.btn_folder.configure(text=self._folder_label(f"{count} foto" if count == 1 else f"{count} fotos"))
         if self._current not in {photo.name for photo in self._batch.visible()}:
             self._current = None  # left the folder
@@ -495,7 +544,11 @@ class ConferenceView(ctk.CTkFrame):
         if self._render_job is not None:
             self.after_cancel(self._render_job)
             self._render_job = None
-        self._top.unbind("<FocusIn>", self._focus_binding)
+        if self._away_job is not None:
+            self.after_cancel(self._away_job)
+            self._away_job = None
+        for sequence, binding in self._focus_bindings.items():
+            self._top.unbind(sequence, binding)
         self._save()
         self._destroyed = True
         super().destroy()
