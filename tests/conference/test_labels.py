@@ -5,7 +5,6 @@ import pytest
 from conference.batch import Chip, Summary
 from conference.labels import (
     chip_tone,
-    crop_label,
     panel_title,
     position_label,
     row_values,
@@ -104,10 +103,6 @@ class TestPanel:
 
     def test_a_photo_outside_the_filter_shows_no_position(self):
         assert position_label(None, 10) == ""
-
-    @pytest.mark.parametrize(("has_strip", "label"), [(True, "Recorte pelo QR"), (False, "Foto inteira, sem QR")])
-    def test_the_crop_says_where_it_came_from(self, has_strip, label):
-        assert crop_label(has_strip) == label
 
 
 class TestSendLabel:

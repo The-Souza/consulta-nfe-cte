@@ -46,10 +46,6 @@ def position_label(index: int | None, total: int) -> str:
     return f"{index + 1} de {total}" if index is not None else ""
 
 
-def crop_label(has_strip: bool) -> str:
-    return "Recorte pelo QR" if has_strip else "Foto inteira, sem QR"
-
-
 def row_values(photo: Photo, status: Status, name_length: int = 33) -> tuple[str, str, str, str]:
     """NF-e, file name, date and status of a list row (R5)."""
     nfe = str(photo.nfe) if photo.nfe is not None else Status.UNREAD.label

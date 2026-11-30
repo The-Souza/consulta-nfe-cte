@@ -178,6 +178,8 @@ class ImageWorker:
         # A box saved by another build may not fit a receipt area of another size: it is looked for again.
         if date_box is None or not _fits(date_box, area.shape[1]):
             found = self._find_date(area)
+            if not found.anchored:  # the panel says so (R10) rather than show the whole receipt area
+                return Prepared(upright, result.strip, area, None, None)
             return Prepared(upright, result.strip, area, found.image, found.bounds)
         start, end = date_box
         return Prepared(upright, result.strip, area, area[:, start:end], date_box)

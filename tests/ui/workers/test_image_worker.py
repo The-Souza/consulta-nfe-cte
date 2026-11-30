@@ -134,13 +134,15 @@ class TestImages:
         assert fake.dated == []
         assert np.array_equal(prepared.date, AREA[:, 5:25]) and prepared.date_box == (5, 25)
 
-    def test_without_the_date_box_the_whole_receipt_area_is_shown(self):
+    def test_a_date_box_not_found_gives_no_date_image(self):
+        """The panel says the date could not be found (R10), instead of the whole receipt area."""
         fake, rec = FakePipeline(boxes={"a.jpg": None}), Recorder()
         worker = make(fake, rec)
         worker.prepare(*item("a.jpg"))
         drain(worker)
         prepared = rec.ready[0][1]
-        assert prepared.date is AREA and prepared.date_box is None
+        assert prepared.date is None and prepared.date_box is None
+        assert prepared.receipt_area is AREA and prepared.strip is STRIP
 
     @pytest.mark.parametrize("box", [(40, 80), (30, 10), (-5, 20)])
     def test_a_saved_date_box_that_no_longer_fits_is_looked_for_again(self, box):
