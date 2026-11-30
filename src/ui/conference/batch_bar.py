@@ -30,13 +30,15 @@ class BatchBar(ctk.CTkFrame):
         self._flow_job: str | None = None
         top = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
         top.pack(fill="x", padx=(_PAD_X, 6), pady=(6, 0))
-        self._label = ctk.CTkLabel(top, text="", text_color=_TEXT, font=theme.font(theme.FONT_SIZE_SM, "bold"))
-        self._label.pack(side="left")
+        # The buttons are packed first: when the line is short of room, pack takes it from the last widget packed,
+        # and the count is the one that can shrink.
         ctk.CTkButton(
             top, text="", image=get_icon("x", 14, _TEXT), width=26, height=26, corner_radius=6,
             fg_color=theme.TRANSPARENT, hover_color=_OUTLINE, command=on_clear,
         ).pack(side="right")
         self._button(top, "Marcar conferidas", on_confirm).pack(side="right", padx=(0, theme.SPACE_XS))
+        self._label = ctk.CTkLabel(top, text="", text_color=_TEXT, font=theme.font(theme.FONT_SIZE_SM, "bold"))
+        self._label.pack(side="left")
         self._date_row = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT, height=26)
         self._date_row.pack(fill="x", padx=_PAD_X, pady=(theme.SPACE_XS, 8))
         self._date_row.bind("<Configure>", lambda _event: self._schedule_flow())
