@@ -102,6 +102,9 @@ class TestPanel:
     def test_the_position_in_the_review(self):
         assert position_label(2, 10) == "3 de 10"
 
+    def test_a_photo_outside_the_filter_shows_no_position(self):
+        assert position_label(None, 10) == ""
+
     @pytest.mark.parametrize(("has_strip", "label"), [(True, "Recorte pelo QR"), (False, "Foto inteira, sem QR")])
     def test_the_crop_says_where_it_came_from(self, has_strip, label):
         assert crop_label(has_strip) == label

@@ -41,9 +41,9 @@ def panel_title(photo: Photo) -> str:
     return f"NF-e {photo.nfe}" if photo.nfe is not None else "NF-e não lida"
 
 
-def position_label(index: int, total: int) -> str:
-    """The open photo's place in the review: index is 0-based."""
-    return f"{index + 1} de {total}"
+def position_label(index: int | None, total: int) -> str:
+    """The open photo's place in the filtered list, as its Nº: index is 0-based, None when it left the filter."""
+    return f"{index + 1} de {total}" if index is not None else ""
 
 
 def crop_label(has_strip: bool) -> str:
