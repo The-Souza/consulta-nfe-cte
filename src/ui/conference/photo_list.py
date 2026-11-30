@@ -73,7 +73,9 @@ class PhotoList(ctk.CTkFrame):
         self._tree.tag_configure("odd", background=theme.SURFACE_2)
         for tone in _HIGHLIGHT:
             self._tree.tag_configure(tone.value, foreground=theme.STATUS[tone.value][0])
-        self._tree.tag_configure("current", background=theme.ROW_CURRENT)  # configured last: wins over "odd"
+        # Never together with "odd": between two tags with a background, ttk does not let the later one win,
+        # and an odd open row kept its stripe.
+        self._tree.tag_configure("current", background=theme.ROW_CURRENT)
         self._tree.bind("<Button-1>", self._on_click)
 
         scrollbar = ctk.CTkScrollbar(
@@ -115,12 +117,10 @@ class PhotoList(ctk.CTkFrame):
         self._tree.delete(*self._tree.get_children())
         self._current = current
         for index, (photo, status) in enumerate(rows):
-            tags = ["odd"] if index % 2 else []
+            tags = [self._background(index, photo.name == current)]
             tone = status_tone(status)
             if tone in _HIGHLIGHT:
                 tags.append(tone.value)
-            if photo.name == current:
-                tags.append("current")
             values = (index + 1, *row_values(photo, status, _NAME_LENGTH))
             self._tree.insert("", "end", iid=photo.name, image=self._boxes[photo.name in checked], values=values,
                               tags=tuple(tags))
@@ -132,12 +132,17 @@ class PhotoList(ctk.CTkFrame):
             self._empty.configure(text=empty_text)
             self._empty.place(relx=0.5, rely=0.35, anchor="center")
 
+    @staticmethod
+    def _background(index: int, current: bool) -> str:
+        return "current" if current else "odd" if index % 2 else "even"
+
     def set_current(self, name: str | None) -> None:
         """Moves the highlight to the open photo and scrolls to it, without redrawing the list."""
-        for row, add in ((self._current, False), (name, True)):
+        for row, current in ((self._current, False), (name, True)):
             if row and self._tree.exists(row):
-                tags = [tag for tag in self._tree.item(row, "tags") if tag != "current"]
-                self._tree.item(row, tags=(*tags, "current") if add else tuple(tags))
+                tags = [tag for tag in self._tree.item(row, "tags") if tag not in ("current", "odd", "even")]
+                background = self._background(self._tree.index(row), current)
+                self._tree.item(row, tags=(background, *tags))
         self._current = name
         if name and self._tree.exists(name):
             self._tree.see(name)

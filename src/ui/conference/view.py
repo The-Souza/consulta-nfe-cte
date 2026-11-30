@@ -10,7 +10,7 @@ import customtkinter as ctk
 
 import local_config
 from conference import progress
-from conference.batch import Batch, Chip, neighbors
+from conference.batch import Batch, Chip, neighbors, step_from
 from conference.folders import INPUT_FOLDER, WorkFolder, snapshot, work_root
 from conference.labels import chip_tone, panel_title, position_label
 from conference.photo import Photo
@@ -384,10 +384,11 @@ class ConferenceView(ctk.CTkFrame):
 
     def _show_header(self) -> None:
         photo = self._batch.photo(self._current)
-        visible = [p.name for p in self._batch.visible()]
+        # As the Nº of the list: the place in the filtered rows, blank when the photo left the filter
+        shown = [p.name for p, _ in self._batch.rows(self._chip)]
+        at = shown.index(photo.name) if photo.name in shown else None
         self.panel.show_photo(
-            panel_title(photo), self._batch.status(photo.name), photo.name,
-            position_label(visible.index(photo.name), len(visible)),
+            panel_title(photo), self._batch.status(photo.name), photo.name, position_label(at, len(shown)),
         )
 
     def _on_images(self, name: str, prepared: Prepared) -> None:
@@ -404,14 +405,10 @@ class ConferenceView(ctk.CTkFrame):
     def _step(self, offset: int) -> None:
         """↑/↓ of the panel: the previous or next photo of the list as it is filtered."""
         shown = [photo.name for photo, _ in self._batch.rows(self._chip)]
-        if not shown:
-            return
-        if self._current not in shown:
-            self._open_photo(shown[0])
-            return
-        at = shown.index(self._current) + offset
-        if 0 <= at < len(shown):
-            self._open_photo(shown[at])
+        everything = [photo.name for photo in self._batch.visible()]
+        target = step_from(shown, everything, self._current, offset)
+        if target is not None:
+            self._open_photo(target)
 
     # ------------------------------------------------------------------
     # FILTERS AND BATCH ACTIONS

@@ -35,6 +35,7 @@ class PhotoPanel(ctk.CTkFrame):
         )
         self._prepared: Prepared | None = None
         self._original = False
+        self._header: tuple | None = None  # what the header shows now
         inner = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
         inner.pack(fill="both", expand=True, padx=theme.SPACE_LG, pady=14)
         self._build_header(inner, on_previous, on_next)
@@ -89,6 +90,7 @@ class PhotoPanel(ctk.CTkFrame):
 
     def clear(self) -> None:
         self._prepared = None
+        self._header = None
         self._title.configure(text="")
         self._badge.pack_forget()
         self._name.configure(text="")
@@ -98,11 +100,19 @@ class PhotoPanel(ctk.CTkFrame):
         self._date.set_text("")
 
     def show_photo(self, title: str, status: Status, name: str, position: str) -> None:
-        """The header of the open photo: kept up to date when its status changes."""
+        """The header of the open photo: kept up to date when its status changes.
+
+        The list is redrawn every 250 ms while photos load, and a CTk configure redraws the whole widget: only
+        what changed is touched, or the status pill flickers."""
+        header = (title, status, name, position)
+        if header == self._header:
+            return
+        self._header = header
         self._title.configure(text=title)
         text_color, bg_color = theme.STATUS[status_tone(status).value]
         self._badge.configure(text=status.label, text_color=text_color, fg_color=bg_color)
-        self._badge.pack(side="left", padx=(10, 0))
+        if not self._badge.winfo_manager():
+            self._badge.pack(side="left", padx=(10, 0))
         self._name.configure(text=name)
         self._position.configure(text=position)
 
