@@ -88,6 +88,7 @@ class ConferenceView(ctk.CTkFrame):
         self._added: list[Path] = []
         self._listed: list[str] = []  # the files the running load reads, by name
         self._pending: set[str] = set()  # photos on screen whose changed file is being read again
+        self._confirmed_before: set[str] = set()  # photos confirmed when the running reload copied them
         self._away = False  # the window lost the focus to another app: getting it back reloads the folder
         self._render_job: str | None = None
         self._save_job: str | None = None
@@ -265,7 +266,9 @@ class ConferenceView(ctk.CTkFrame):
         self._away = self._away or away
 
     def _on_focus_in(self, _event=None) -> None:
-        if self._away:
+        # While a load runs the folder is not checked: the mark stays, so photos dropped meanwhile are found on
+        # the next focus after a Cancelar too.
+        if self._away and not self._loading:
             self._away = False
             self._reload_if_changed()
 
@@ -277,8 +280,11 @@ class ConferenceView(ctk.CTkFrame):
             return
         files = self._work.inputs()
         if snapshot(files) != self._snapshot:
-            # Copies: reconcile updates them on the worker thread, never the photos on screen.
-            self._read_folder({photo.name: dataclasses.replace(photo) for photo in self._batch.visible()})
+            # Copies: reconcile updates them on the worker thread, never the photos on screen. Which were
+            # confirmed now tells a confirmation reconcile took away from one given during the read.
+            photos = self._batch.visible()
+            self._confirmed_before = {photo.name for photo in photos if photo.confirmed}
+            self._read_folder({photo.name: dataclasses.replace(photo) for photo in photos})
 
     def _add_photos(self) -> None:
         if self._loading or self._work is None:
@@ -326,7 +332,7 @@ class ConferenceView(ctk.CTkFrame):
             return
         if self._replace:
             # Photos no longer in the folder are dropped (R3); what was typed during the read is kept (#47).
-            self._batch = Batch(reloaded(self._batch.visible(), photos, self._listed))
+            self._batch = Batch(reloaded(self._batch.visible(), photos, self._listed, self._confirmed_before))
             self._pending = set(self._listed) - {photo.name for photo in photos}
             self._schedule_save()
         self._render()
