@@ -105,6 +105,47 @@ class TestOrder:
         assert rec.names == ["a.jpg", "a.jpg", "b.jpg"]
         assert [name for name, _ in fake.processed] == ["a.jpg", "b.jpg"]
 
+    def test_a_photo_being_prepared_is_not_queued_again(self):
+        """Pressing ↓ onto the neighbor being prefetched: it is shown when ready, not prepared twice (#58)."""
+        box = {}
+
+        class StepMidway(FakePipeline):
+            def process(self, path, use_ocr=True):
+                if Path(path).name == "b.jpg" and not box.get("stepped"):
+                    box["stepped"] = True
+                    box["worker"].focus(item("b.jpg"), [item("a.jpg"), item("c.jpg")])
+                    box["worker"].prepare(*item("b.jpg"))
+                    box["worker"].prefetch([item("b.jpg")])
+                return super().process(path, use_ocr)
+
+        fake, rec = StepMidway(), Recorder()
+        worker = make(fake, rec)
+        box["worker"] = worker
+        worker.focus(item("a.jpg"), [item("b.jpg"), item("c.jpg")])
+        drain(worker)
+        assert [name for name, _ in fake.processed] == ["a.jpg", "b.jpg", "c.jpg"]
+        assert rec.names == ["a.jpg", "b.jpg", "c.jpg"]
+
+    def test_a_photo_forgotten_while_being_prepared_is_queued_again(self):
+        """Its file changed meanwhile: the images being read are old, so it must be read again."""
+        box = {}
+
+        class ChangedMidway(FakePipeline):
+            def process(self, path, use_ocr=True):
+                if not box.get("changed"):
+                    box["changed"] = True
+                    box["worker"].forget("a.jpg")
+                    box["worker"].prepare(*item("a.jpg"))
+                return super().process(path, use_ocr)
+
+        fake, rec = ChangedMidway(), Recorder()
+        worker = make(fake, rec)
+        box["worker"] = worker
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        assert [name for name, _ in fake.processed] == ["a.jpg", "a.jpg"]
+        assert rec.names == ["a.jpg"]
+
     def test_the_photo_is_read_again_without_ocr(self):
         """Only the images are used: the number and the date stay those of the review (#41)."""
         fake, rec = FakePipeline(), Recorder()
