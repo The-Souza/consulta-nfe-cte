@@ -42,7 +42,7 @@ class Prepared:
     upright: np.ndarray | None  # the whole photo in the right position
     strip: np.ndarray | None  # straightened from the QR; None without QR
     receipt_area: np.ndarray | None  # date and signature; None without QR
-    date: np.ndarray | None  # the date box, or the whole receipt area when the box was not found
+    date: np.ndarray | None  # the date box; None when it was not found (the panel says so)
     date_box: tuple[int, int] | None  # columns of the date box in the receipt area, for the progress file
     error: str | None = None  # why the photo could not be prepared
 
