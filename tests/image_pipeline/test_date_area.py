@@ -86,6 +86,12 @@ class TestAnchored:
         tesseract({"DATA": 400, "RECEBIMENTO": 380})
         assert_crop(date_area(make_area()), 385, 385 + 300)
 
+    def test_data_too_far_from_recebimento_keeps_the_default_width(self, tesseract):
+        """The DATA→RECEBIMENTO gap is 59 to 98 px on the test photos: a far one would stretch the box over the
+        signature, and the box is saved in the progress."""
+        tesseract({"DATA": 50, "RECEBIMENTO": 400})
+        assert_crop(date_area(make_area()), 35, 35 + 300)
+
     def test_an_end_too_close_to_the_start_is_ignored(self, tesseract):
         tesseract({"DATA": 400, "IDENTIFICACAO": 420})
         assert_crop(date_area(make_area()), 385, 385 + 300)
@@ -125,6 +131,15 @@ class TestWordMatching:
         tesseract({"RECEBEDOR": 480})
         result = date_area(make_area())
         assert not result.anchored
+
+    def test_a_word_only_like_data_needs_recebimento_next_to_it(self, tesseract):
+        """'MATA', 'DADA' or a scribble are as alike as 'DATE': alone, they do not start the box."""
+        tesseract({"DADA": 400, "IDENTIFICACAO": 650})
+        assert_crop(date_area(make_area()), 650 - 300, 650 - 5)
+
+    def test_a_word_only_like_data_far_from_recebimento_is_ignored(self, tesseract):
+        tesseract({"DADA": 50, "RECEBIMENTO": 400})
+        assert_crop(date_area(make_area()), 400 - 90, 400 - 90 + 300)
 
     def test_a_three_letter_word_is_not_a_label(self, tesseract):
         """A scribble read as 'daa' in the signature put the box at the far right of a blurred photo (#57)."""
@@ -202,11 +217,25 @@ class TestPhotoWithoutQr:
         {"DATA": (364, 527), "IDENTIFICACAO": (112, 520)},  # out of order: not the stub's labels
         {"DATA": (112, 527), "IDENTIFICACAO": (140, 520)},  # too close for a date box
         {"RECEBEMOS": (115, 487), "PRODUTOS": (266, 487)},
+        # Another line, as "DATA DA EMISSÃO" of an invoice still attached to the stub
+        {"DATA": (112, 200), "IDENTIFICACAO": (364, 520)},
+        {"DATA": (112, 527), "RECEBIMENTO": (198, 525), "IDENTIFICACAO": (364, 300)},
+        # A word only like DATA needs RECEBIMENTO next to it
+        {"DADA": (112, 527), "IDENTIFICACAO": (364, 520)},
+        {"DADA": (112, 527), "RECEBIMENTO": (198, 300)},
     ])
     def test_labels_that_give_no_box_mean_not_found(self, tesseract, words):
         tesseract(words, width=PHOTO_W)
         result = date_area_in_photo(make_photo())
         assert not result.anchored and result.bounds is None
+
+    def test_a_word_only_like_data_with_recebimento_on_its_line_starts_the_box(self, tesseract):
+        tesseract({"DATE": (112, 527), "RECEBIMENTO": (198, 525)}, width=PHOTO_W)
+        self.assert_photo_crop(date_area_in_photo(make_photo()), photo_box(112, 112 + 2.9 * 86, 527))
+
+    def test_a_slightly_tilted_stub_still_counts_as_one_line(self, tesseract):
+        tesseract({"DATA": (112, 540), "IDENTIFICACAO": (364, 510)}, width=PHOTO_W)
+        self.assert_photo_crop(date_area_in_photo(make_photo()), photo_box(112, 364, 540))
 
     def test_the_box_is_kept_inside_the_photo(self, tesseract):
         tesseract({"DATA": (10, 5), "IDENTIFICACAO": (300, 5)}, width=PHOTO_W)
@@ -224,3 +253,9 @@ class TestPhotoWithoutQr:
         fake = tesseract({"DATA": (112, 527), "IDENTIFICACAO": (364, 520)}, width=PHOTO_W)
         date_area_in_photo(make_photo())
         assert fake.calls == 1
+
+    def test_reads_the_photo_only_at_its_own_size(self, tesseract):
+        """Two passes at most: the worker is shared with the open photo, and at 2x a pass took seconds."""
+        fake = tesseract({"DATA": (112, 527)}, width=PHOTO_W)
+        date_area_in_photo(make_photo())
+        assert fake.calls == 2

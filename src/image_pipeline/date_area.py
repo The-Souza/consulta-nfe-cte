@@ -22,9 +22,12 @@ pytesseract.pytesseract.tesseract_cmd = TESSERACT_PATH
 logger = logging.getLogger(__name__)
 
 SCALES = (3, 4)  # the receipt area is small
-PHOTO_SCALES = (1, 2)  # the whole photo is already at screen size
+# The whole photo is already at screen size, and the worker is shared with the open photo: at 2x a pass
+# took seconds.
+PHOTO_SCALES = (1,)
 # Read on blurred photos as "DATE" and "RECESMENTS" (0.75 alike); a 3-letter scribble read as "daa" in a
-# signature passed for DATA (#57).
+# signature passed for DATA (#57). A 4-letter word as alike as "DATE" ("MATA", "DADA") only counts as DATA with
+# RECEBIMENTO next to it.
 MIN_RATIO = 0.75
 MIN_LETTERS = 4
 
@@ -37,6 +40,12 @@ DEFAULT_WIDTH = 300
 MIN_WIDTH = 60
 # IDENTIFICAÇÃO sits this many DATA→RECEBIMENTO gaps after DATA (2.7 to 3.1 on the test photos).
 IDENTIFICACAO_GAPS = 2.9
+# The DATA→RECEBIMENTO gap in the receipt area: 59 to 98 px on the test photos. Outside it, one of the two
+# was misread, and the end is not estimated from them.
+MIN_GAP, MAX_GAP = 40, 130
+# Labels on one line in the whole photo: their tops differ by at most this much of the DATA→IDENTIFICAÇÃO
+# width (about 8° of tilt). "DATA DA EMISSÃO" of an invoice still attached to the stub is on another line.
+LINE_TOLERANCE = 0.15
 # The box in the whole photo, in units of the DATA→IDENTIFICAÇÃO width (measured on the photo without QR).
 PHOTO_BEFORE = 0.07  # before DATA
 PHOTO_AFTER = 0.02  # before IDENTIFICAÇÃO
@@ -79,29 +88,42 @@ def _passes(gray: np.ndarray, scales: tuple[int, ...]):
         yield scale, cv2.adaptiveThreshold(big, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 41, 12)
 
 
-def _find_labels(image: np.ndarray, scales: tuple[int, ...]) -> dict[str, tuple[int, int]]:
-    """Each label read and its (left, top) in the image, from the first pass that read it."""
+@dataclass(frozen=True)
+class _Word:
+    left: int
+    top: int
+    exact: bool  # read as the label itself, not only alike
+
+
+def _find_labels(image: np.ndarray, scales: tuple[int, ...]) -> dict[str, _Word]:
+    """Each label read and where, from the first pass that read it."""
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
-    found: dict[str, tuple[int, int]] = {}
+    found: dict[str, _Word] = {}
     for scale, big in _passes(gray, scales):
         data = pytesseract.image_to_data(big, config="--psm 11", output_type=pytesseract.Output.DICT)
         for word, left, top in zip(data["text"], data["left"], data["top"]):
             label = _label_of(word)
             if label and label not in found:
-                found[label] = (round(left / scale), round(top / scale))
+                found[label] = _Word(round(left / scale), round(top / scale), _normalize(word) == label)
         if DATA in found and IDENTIFICACAO in found:
             break
     return found
 
 
-def _estimated_identificacao(xs: dict[str, float]) -> float | None:
-    data, recebimento = xs.get(DATA), xs.get(RECEBIMENTO)
-    if data is None or recebimento is None or recebimento <= data:
-        return None
+def _estimated_identificacao(data: float, recebimento: float) -> float:
     return data + IDENTIFICACAO_GAPS * (recebimento - data)
 
 
-def _bounds(xs: dict[str, float], width: int) -> tuple[int, int]:
+def _area_columns(found: dict[str, _Word]) -> tuple[dict[str, int], bool]:
+    """The labels to trust in the receipt area, and whether DATA and RECEBIMENTO are at a plausible gap."""
+    xs = {label: word.left for label, word in found.items()}
+    paired = DATA in xs and RECEBIMENTO in xs and MIN_GAP <= xs[RECEBIMENTO] - xs[DATA] <= MAX_GAP
+    if DATA in found and not found[DATA].exact and not paired:
+        del xs[DATA]
+    return xs, paired
+
+
+def _bounds(xs: dict[str, int], width: int, paired: bool) -> tuple[int, int]:
     if DATA in xs:
         start = xs[DATA] - START_MARGIN
     elif RECEBIMENTO in xs:
@@ -110,10 +132,10 @@ def _bounds(xs: dict[str, float], width: int) -> tuple[int, int]:
         start = xs[IDENTIFICACAO] - IDENTIFICACAO_AFTER_START
     end = start + DEFAULT_WIDTH
     identificacao = xs.get(IDENTIFICACAO)
-    if identificacao is None:
-        identificacao = _estimated_identificacao(xs)
-    if identificacao is not None and round(identificacao) - END_MARGIN >= start + MIN_WIDTH:
-        end = round(identificacao) - END_MARGIN
+    if identificacao is None and paired:
+        identificacao = round(_estimated_identificacao(xs[DATA], xs[RECEBIMENTO]))
+    if identificacao is not None and identificacao - END_MARGIN >= start + MIN_WIDTH:
+        end = identificacao - END_MARGIN
     return max(0, start), min(width, end)
 
 
@@ -124,19 +146,31 @@ def date_area(area: np.ndarray) -> DateArea:
     except _TESSERACT_ERRORS as error:
         logger.warning("Date box not located, Tesseract unavailable: %s", error)
         return DateArea(area, anchored=False)
-    if not found:
+    xs, paired = _area_columns(found)
+    if not xs:
         return DateArea(area, anchored=False)
-    start, end = _bounds({label: x for label, (x, _) in found.items()}, area.shape[1])
+    start, end = _bounds(xs, area.shape[1], paired)
     if end - start < MIN_WIDTH:
         return DateArea(area, anchored=False)
     return DateArea(area[:, start:end], anchored=True, bounds=(start, end))
 
 
-def _columns(xs: dict[str, float]) -> tuple[float, float] | None:
+def _photo_labels(found: dict[str, _Word]) -> dict[str, _Word]:
+    """A word only like DATA counts with RECEBIMENTO to its right (on its line, checked with the others)."""
+    words = dict(found)
+    data, recebimento = words.get(DATA), words.get(RECEBIMENTO)
+    if data is not None and not data.exact and (recebimento is None or recebimento.left <= data.left):
+        del words[DATA]
+    return words
+
+
+def _columns(words: dict[str, _Word]) -> tuple[float, float] | None:
     """Where DATA and IDENTIFICAÇÃO are, from at least two labels: one alone gives no size for the box."""
-    data, recebimento, identificacao = xs.get(DATA), xs.get(RECEBIMENTO), xs.get(IDENTIFICACAO)
-    if identificacao is None:
-        identificacao = _estimated_identificacao(xs)
+    data, recebimento, identificacao = (
+        words[label].left if label in words else None for label in (DATA, RECEBIMENTO, IDENTIFICACAO)
+    )
+    if identificacao is None and data is not None and recebimento is not None and recebimento > data:
+        identificacao = _estimated_identificacao(data, recebimento)
     if data is None and recebimento is not None and identificacao is not None and identificacao > recebimento:
         data = recebimento - (identificacao - recebimento) / (IDENTIFICACAO_GAPS - 1)
     if data is None or identificacao is None:
@@ -151,14 +185,18 @@ def date_area_in_photo(photo: np.ndarray) -> DateArea:
     except _TESSERACT_ERRORS as error:
         logger.warning("Date box not located, Tesseract unavailable: %s", error)
         return DateArea(photo, anchored=False)
-    columns = _columns({label: x for label, (x, _) in found.items()})
+    words = _photo_labels(found)
+    columns = _columns(words)
     if columns is None:
         return DateArea(photo, anchored=False)
     data, identificacao = columns
     width = identificacao - data
     if width < MIN_WIDTH:  # out of order or too close: not the stub's labels
         return DateArea(photo, anchored=False)
-    top = next(found[label][1] for label in _LABELS if label in found)
+    tops = [word.top for word in words.values()]
+    if max(tops) - min(tops) > LINE_TOLERANCE * width:  # not one line: not the stub's labels
+        return DateArea(photo, anchored=False)
+    top = next(words[label].top for label in _LABELS if label in words)
     height, photo_width = photo.shape[:2]
     y0, y1 = max(0, round(top - PHOTO_ABOVE * width)), min(height, round(top + PHOTO_BELOW * width))
     x0, x1 = max(0, round(data - PHOTO_BEFORE * width)), min(photo_width, round(identificacao - PHOTO_AFTER * width))
