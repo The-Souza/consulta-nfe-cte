@@ -32,6 +32,40 @@ _CHIP_STATUSES = {
 }
 
 
+def neighbors(names: list[str], name: str, before: int = 2, after: int = 3) -> list[str]:
+    """The photos around `name` in the list, closest first and the next one before the previous: the review
+    usually moves down, so those are prepared first."""
+    if name not in names:
+        return []
+    at = names.index(name)
+    following = names[at + 1:at + 1 + after]
+    previous = names[max(at - before, 0):at][::-1]
+    mixed = []
+    for step in range(max(len(following), len(previous))):
+        mixed += following[step:step + 1] + previous[step:step + 1]
+    return mixed
+
+
+def step_from(shown: list[str], everything: list[str], current: str | None, offset: int) -> str | None:
+    """The photo ↑/↓ (offset -1/+1) opens in the filtered list `shown`, or None at its ends.
+
+    The open photo may have left the filter (it got a date while "Sem data" is on): the step then goes on
+    from its place among `everything`, in name order, so the review does not jump back to the top.
+    """
+    if not shown:
+        return None
+    if current is None:
+        return shown[0]
+    if current in shown:
+        at = shown.index(current) + offset
+        return shown[at] if 0 <= at < len(shown) else None
+    order = {name: index for index, name in enumerate(everything)}
+    place = order.get(current, -1)
+    if offset > 0:
+        return next((name for name in shown if order.get(name, -1) > place), None)
+    return next((name for name in reversed(shown) if order.get(name, -1) < place), None)
+
+
 class MissingField(Exception):
     """A photo cannot be confirmed without an invoice number and a date."""
 

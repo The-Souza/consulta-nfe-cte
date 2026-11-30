@@ -14,13 +14,15 @@ from ui.widgets.scrollbar import hide_when_idle
 from utils.status import Tone
 
 # (id, heading, width, anchor, stretch)
+# Sized for the list beside the photo panel (as in the design): the file name is cut to fit its column.
 _COLUMNS = [
-    ("n",      "Nº",      56,  "center", False),  # position in the filter, as in the search table
-    ("nfe",    "NF-E",    110, "w", False),
-    ("file",   "ARQUIVO", 260, "w", True),
-    ("date",   "DATA",    70,  "w", False),
-    ("status", "STATUS",  110, "w", False),
+    ("n",      "Nº",      40,  "center", False),  # position in the filter, as in the search table
+    ("nfe",    "NF-E",    84,  "w", False),
+    ("file",   "ARQUIVO", 170, "w", True),
+    ("date",   "DATA",    52,  "w", False),
+    ("status", "STATUS",  92,  "w", False),
 ]
+_NAME_LENGTH = 24
 _CHECK_COLUMN = 40  # the tree column: the selection box (R8), which also keeps the NF-e off the card edge
 _CHECK_SIZE = 16
 _HEADING_PAD_Y = 10
@@ -37,9 +39,12 @@ class PhotoList(ctk.CTkFrame):
     The tree column holds the selection box of each row; its heading checks or clears every row shown.
     """
 
-    def __init__(self, parent, on_toggle: Callable[[str], None], on_toggle_all: Callable[[], None]):
+    def __init__(self, parent, on_toggle: Callable[[str], None], on_toggle_all: Callable[[], None],
+                 on_open: Callable[[str], None]):
         super().__init__(parent, fg_color=theme.SURFACE, corner_radius=0)
         self._on_toggle = on_toggle
+        self._on_open = on_open
+        self._current: str | None = None
         self._fonts = configure_style(self)
         size = scaled(self, _CHECK_SIZE)
         # ttk takes Tk images, which are not scaled by CTk; kept here or Tk shows nothing.
@@ -63,11 +68,14 @@ class PhotoList(ctk.CTkFrame):
         self._tree.heading("#0", image=self._boxes[False], command=on_toggle_all)
         for col, heading, width, anchor, stretch in _COLUMNS:
             self._tree.heading(col, text=heading, anchor=anchor)
-            self._tree.column(col, width=scaled(self, width), minwidth=scaled(self, 40), anchor=anchor,
+            self._tree.column(col, width=scaled(self, width), minwidth=scaled(self, min(width, 40)), anchor=anchor,
                               stretch=stretch)
         self._tree.tag_configure("odd", background=theme.SURFACE_2)
         for tone in _HIGHLIGHT:
             self._tree.tag_configure(tone.value, foreground=theme.STATUS[tone.value][0])
+        # Never together with "odd": between two tags with a background, ttk does not let the later one win,
+        # and an odd open row kept its stripe.
+        self._tree.tag_configure("current", background=theme.ROW_CURRENT)
         self._tree.bind("<Button-1>", self._on_click)
 
         scrollbar = ctk.CTkScrollbar(
@@ -92,25 +100,30 @@ class PhotoList(ctk.CTkFrame):
             return ImageTk.PhotoImage(tint(image, color).resize((size, size), Image.Resampling.LANCZOS), master=self)
 
     def _on_click(self, event) -> str | None:
-        """A click on a row's box checks or clears it; the rest of the row is for opening the photo (6d)."""
-        if self._tree.identify_region(event.x, event.y) != "tree" or self._tree.identify_column(event.x) != "#0":
-            return None
+        """A click on a row's box checks or clears it; anywhere else on the row opens the photo."""
+        region = self._tree.identify_region(event.x, event.y)
         row = self._tree.identify_row(event.y)
-        if row:
+        if not row or region not in ("tree", "cell"):
+            return None
+        if self._tree.identify_column(event.x) == "#0":
             self._on_toggle(row)
+        else:
+            self._on_open(row)
         return "break"
 
-    def show(self, rows: list[tuple[Photo, Status]], empty_text: str, checked: set[str]) -> None:
+    def show(self, rows: list[tuple[Photo, Status]], empty_text: str, checked: set[str], current: str | None) -> None:
         """Replaces the rows, keeping the scroll position (the list is redrawn while photos arrive)."""
         top = self._tree.yview()[0]
         self._tree.delete(*self._tree.get_children())
+        self._current = current
         for index, (photo, status) in enumerate(rows):
-            tags = ["odd"] if index % 2 else []
+            tags = [self._background(index, photo.name == current)]
             tone = status_tone(status)
             if tone in _HIGHLIGHT:
                 tags.append(tone.value)
-            self._tree.insert("", "end", iid=photo.name, image=self._boxes[photo.name in checked],
-                              values=(index + 1, *row_values(photo, status)), tags=tuple(tags))
+            values = (index + 1, *row_values(photo, status, _NAME_LENGTH))
+            self._tree.insert("", "end", iid=photo.name, image=self._boxes[photo.name in checked], values=values,
+                              tags=tuple(tags))
         self._tree.yview_moveto(top)
         self._tree.heading("#0", image=self._boxes[bool(rows) and all(p.name in checked for p, _ in rows)])
         if rows:
@@ -118,3 +131,18 @@ class PhotoList(ctk.CTkFrame):
         else:
             self._empty.configure(text=empty_text)
             self._empty.place(relx=0.5, rely=0.35, anchor="center")
+
+    @staticmethod
+    def _background(index: int, current: bool) -> str:
+        return "current" if current else "odd" if index % 2 else "even"
+
+    def set_current(self, name: str | None) -> None:
+        """Moves the highlight to the open photo and scrolls to it, without redrawing the list."""
+        for row, current in ((self._current, False), (name, True)):
+            if row and self._tree.exists(row):
+                tags = [tag for tag in self._tree.item(row, "tags") if tag not in ("current", "odd", "even")]
+                background = self._background(self._tree.index(row), current)
+                self._tree.item(row, tags=(background, *tags))
+        self._current = name
+        if name and self._tree.exists(name):
+            self._tree.see(name)

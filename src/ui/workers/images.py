@@ -35,14 +35,14 @@ def _fits(box: tuple[int, int], width: int) -> bool:
 Item = tuple[str, Path, tuple[int, int] | None]  # file name, path, saved date box
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)  # its arrays have no single truth value: == would raise
 class Prepared:
     """The images the panel shows for a photo (R9, R10). None where the photo has no such image."""
 
     upright: np.ndarray | None  # the whole photo in the right position
     strip: np.ndarray | None  # straightened from the QR; None without QR
     receipt_area: np.ndarray | None  # date and signature; None without QR
-    date: np.ndarray | None  # the date box, or the whole receipt area when the box was not found
+    date: np.ndarray | None  # the date box; None when it was not found (the panel says so)
     date_box: tuple[int, int] | None  # columns of the date box in the receipt area, for the progress file
     error: str | None = None  # why the photo could not be prepared
 
@@ -101,6 +101,14 @@ class ImageWorker:
                 if name not in self._cache and name not in self._queue:
                     self._queue[name] = (name, path, date_box)
             self._ready.notify()
+
+    def focus(self, item: Item, neighbors: Iterable[Item]) -> None:
+        """A photo opened on screen and the ones around it: the neighbors queued for a photo left behind
+        give way, so moving from this one is instant."""
+        with self._ready:
+            self._queue.clear()
+        self.prepare(*item)
+        self.prefetch(neighbors)
 
     def cached(self, name: str) -> Prepared | None:
         with self._ready:
@@ -170,6 +178,8 @@ class ImageWorker:
         # A box saved by another build may not fit a receipt area of another size: it is looked for again.
         if date_box is None or not _fits(date_box, area.shape[1]):
             found = self._find_date(area)
+            if not found.anchored:  # the panel says so (R10) rather than show the whole receipt area
+                return Prepared(upright, result.strip, area, None, None)
             return Prepared(upright, result.strip, area, found.image, found.bounds)
         start, end = date_box
         return Prepared(upright, result.strip, area, area[:, start:end], date_box)

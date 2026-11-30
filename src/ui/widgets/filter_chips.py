@@ -45,13 +45,16 @@ class FilterChips(ctk.CTkFrame):
     """'Filtrar:' followed by one pill per filter with its count. A chip with 0 is dimmed and can't be
     picked; the active one is inverted. set_active(None) leaves none pressed (e.g. a CT-e filter).
 
-    The first chip is the "all" one, never dimmed. The defaults are the search chips."""
+    The first chip is the "all" one, never dimmed. The defaults are the search chips. With `wrap`, chips that
+    do not fit go to a second line, as in the design of the review list (narrower than the search one)."""
 
     def __init__(self, parent, on_pick: Callable[[str], None],
                  chips: Sequence[tuple[str, str]] = tuple((key, label) for key, label, _ in CHIPS),
-                 dots: dict[str, Tone] = _DOT_TONES, title: str | None = "Filtrar:"):
-        super().__init__(parent, fg_color=theme.TRANSPARENT)
+                 dots: dict[str, Tone] = _DOT_TONES, title: str | None = "Filtrar:", wrap: bool = False):
+        super().__init__(parent, fg_color=theme.TRANSPARENT, height=30)
         self._on_pick = on_pick
+        self._wrap = wrap
+        self._flow_job: str | None = None
         self._labels = dict(chips)
         self._all = chips[0][0]
         self._counts = {key: 0 for key in self._labels}
@@ -72,9 +75,43 @@ class FilterChips(ctk.CTkFrame):
                 image=_dot(theme.STATUS[tone.value][0]) if tone else None,
                 command=lambda k=key: self._pick(k),
             )
-            button.pack(side="left", padx=(0, theme.SPACE_SM))
+            if not wrap:
+                button.pack(side="left", padx=(0, theme.SPACE_SM))
             self._buttons[key] = button
+        if wrap:
+            self.bind("<Configure>", lambda _event: self._schedule_flow())
         self._render()
+
+    def _schedule_flow(self) -> None:
+        if self._flow_job is None:
+            self._flow_job = self.after_idle(self._flow)
+
+    def _flow(self) -> None:
+        """Lays the chips out in lines that fit the width (wrap mode)."""
+        self._flow_job = None
+        width = self.winfo_width()
+        if width <= 1:
+            return
+        # winfo sizes are physical pixels; place() and height= take logical ones (CTk applies the zoom).
+        scaling = ctk.ScalingTracker.get_widget_scaling(self)
+        gap = theme.SPACE_SM * scaling
+        x = y = line_height = 0
+        for button in self._buttons.values():
+            w, h = button.winfo_reqwidth(), button.winfo_reqheight()
+            if x and x + w > width:
+                x, y, line_height = 0, y + line_height + gap, 0
+            button.place(x=x / scaling, y=y / scaling)
+            x += w + gap
+            line_height = max(line_height, h)
+        height = round((y + line_height) / scaling)
+        if height != self.cget("height"):  # the same height makes no new <Configure>, so no loop
+            self.configure(height=height)
+
+    def destroy(self) -> None:
+        if self._flow_job is not None:
+            self.after_cancel(self._flow_job)
+            self._flow_job = None
+        super().destroy()
 
     def set_counts(self, counts: dict[str, int]) -> None:
         self._counts = counts
@@ -119,6 +156,8 @@ class FilterChips(ctk.CTkFrame):
                 else:
                     button.configure(text=text)  # text only: CTkButton doesn't redraw for it
             self._shown[key] = (text, state)
+        if self._wrap:  # a count with more digits can push a chip to the next line
+            self._schedule_flow()
 
     @staticmethod
     def _width_on_screen(button: ctk.CTkButton) -> int:

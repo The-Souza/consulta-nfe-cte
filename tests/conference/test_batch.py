@@ -2,7 +2,7 @@ from datetime import date, datetime
 
 import pytest
 
-from conference.batch import Batch, Chip, DuplicateUnresolved, MissingField
+from conference.batch import Batch, Chip, DuplicateUnresolved, MissingField, neighbors, step_from
 from conference.photo import Photo, Status, SystemInfo
 
 D13, D14, D15 = date(2026, 11, 13), date(2026, 11, 14), date(2026, 11, 15)
@@ -45,6 +45,45 @@ def test_rows_of_a_chip_keep_only_its_photos():
     assert [photo.name for photo, _ in b.rows(Chip.ATTENTION)] == ["a.jpg", "b.jpg", "d.jpg"]
     assert [(photo.name, status) for photo, status in b.rows(Chip.TO_CHECK)] == [("c.jpg", Status.TO_CHECK)]
     assert len(b.rows(Chip.ALL)) == 4
+
+
+class TestNeighbors:
+    NAMES = [f"{n}.jpg" for n in "abcdefgh"]
+
+    def test_the_closest_come_first_and_the_next_ones_before_the_previous(self):
+        assert neighbors(self.NAMES, "d.jpg") == ["e.jpg", "c.jpg", "f.jpg", "b.jpg", "g.jpg"]
+
+    def test_at_the_start_only_the_next_ones(self):
+        assert neighbors(self.NAMES, "a.jpg") == ["b.jpg", "c.jpg", "d.jpg"]
+
+    def test_at_the_end_only_the_previous_ones(self):
+        assert neighbors(self.NAMES, "h.jpg") == ["g.jpg", "f.jpg"]
+
+    def test_a_name_not_in_the_list_has_none(self):
+        assert neighbors(self.NAMES, "z.jpg") == []
+
+
+class TestStep:
+    ALL = [f"{n}.jpg" for n in "abcdefgh"]
+
+    def test_moves_inside_the_filtered_list(self):
+        assert step_from(["b.jpg", "d.jpg", "f.jpg"], self.ALL, "d.jpg", 1) == "f.jpg"
+        assert step_from(["b.jpg", "d.jpg", "f.jpg"], self.ALL, "d.jpg", -1) == "b.jpg"
+
+    def test_stops_at_the_ends(self):
+        assert step_from(["b.jpg", "d.jpg"], self.ALL, "d.jpg", 1) is None
+        assert step_from(["b.jpg", "d.jpg"], self.ALL, "b.jpg", -1) is None
+
+    def test_a_photo_that_left_the_filter_goes_on_from_where_it_was(self):
+        """e.jpg got a date and left "Sem data": ↓ goes to the next one after it, not back to the top."""
+        assert step_from(["b.jpg", "d.jpg", "f.jpg", "h.jpg"], self.ALL, "e.jpg", 1) == "f.jpg"
+        assert step_from(["b.jpg", "d.jpg", "f.jpg", "h.jpg"], self.ALL, "e.jpg", -1) == "d.jpg"
+
+    def test_without_an_open_photo_the_first_one(self):
+        assert step_from(["b.jpg", "d.jpg"], self.ALL, None, 1) == "b.jpg"
+
+    def test_an_empty_filter_has_nothing(self):
+        assert step_from([], self.ALL, "a.jpg", 1) is None
 
 
 class TestDuplicates:
