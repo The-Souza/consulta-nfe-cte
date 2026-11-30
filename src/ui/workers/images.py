@@ -74,6 +74,9 @@ class ImageWorker:
         # Bumped by forget(): images read before it, still being prepared or already queued for the screen,
         # are old and never shown.
         self._generations: dict[str, int] = {}
+        # The photo being prepared and its generation: reaches the screen when ready, so it is not queued
+        # again (#58), unless forget() made what is being read old.
+        self._in_flight: tuple[str, int] | None = None
         self._stop = threading.Event()
         # Set by stop(), on the UI thread: a callback queued with after() before it does nothing when it runs.
         self._screen_left = False
@@ -83,6 +86,8 @@ class ImageWorker:
         """The photo opened on screen: prepared next, or sent at once when it is in memory."""
         with self._ready:
             kept = self._cache.get(name)
+            if kept is None and self._being_prepared(name):
+                return
             if kept is None:
                 self._queue.pop(name, None)
                 self._queue[name] = (name, path, date_box)
@@ -98,9 +103,13 @@ class ImageWorker:
         """The neighbors of the open photo, prepared after it so moving to them is instant."""
         with self._ready:
             for name, path, date_box in items:
-                if name not in self._cache and name not in self._queue:
+                if name not in self._cache and name not in self._queue and not self._being_prepared(name):
                     self._queue[name] = (name, path, date_box)
             self._ready.notify()
+
+    def _being_prepared(self, name: str) -> bool:
+        """Called with the lock held."""
+        return self._in_flight == (name, self._generations.get(name, 0))
 
     def focus(self, item: Item, neighbors: Iterable[Item]) -> None:
         """A photo opened on screen and the ones around it: the neighbors queued for a photo left behind
@@ -148,6 +157,7 @@ class ImageWorker:
                 return False
             _, (name, path, date_box) = self._queue.popitem(last=False)
             generation = self._generations.get(name, 0)
+            self._in_flight = (name, generation)
         try:
             prepared = self._prepare(path, date_box)
         except Exception:
@@ -157,6 +167,7 @@ class ImageWorker:
         if self._stop.is_set():
             return False
         with self._ready:
+            self._in_flight = None  # under the same lock as the caching: no gap where it is neither
             if self._generations.get(name, 0) != generation:
                 # Its file changed while it was read: these images are old, and the screen asks again.
                 return True
