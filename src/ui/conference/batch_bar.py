@@ -7,52 +7,81 @@ from conference.dates import short
 from conference.labels import selection_label
 from ui import theme
 from ui.icons import get_icon
+from ui.widgets.flow import flow
 
 _MAX_DATES = 9  # the 1–9 shortcuts of the panel use the same dates
 _TEXT, _LINE, _OUTLINE = theme.BANNER["info"]
 _BG = theme.STATUS["info"][1]
 _NO_DATES = "nenhuma data na conferência ainda"
+_PAD_X = 10
 
 
 class BatchBar(ctk.CTkFrame):
-    """"N selecionadas · aplicar data: [14/11] [15/11] · Marcar conferidas" (R8), shown with a selection."""
+    """"N selecionadas · Marcar conferidas" over "Aplicar data: [14/11] [15/11]…" (R8), shown with a selection.
+
+    In two lines: the list beside the photo is too narrow for one, and the last button was squeezed out. The
+    dates wrap to more lines when they do not fit (up to nine)."""
 
     def __init__(self, parent, on_apply: Callable[[date], None], on_confirm: Callable[[], None],
                  on_clear: Callable[[], None]):
         super().__init__(parent, fg_color=_BG, border_color=_LINE, border_width=1, corner_radius=theme.RADIUS_INPUT)
         self._on_apply = on_apply
         self._dates: list[date] | None = None
-        self._label = ctk.CTkLabel(self, text="", text_color=_TEXT, font=theme.font(theme.FONT_SIZE_SM, "bold"))
-        self._label.pack(side="left", padx=(10, theme.SPACE_XS), pady=6)
-        self._date_row = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
-        self._date_row.pack(side="left")
-        self._confirm = self._button("Marcar conferidas", on_confirm)
-        self._confirm.pack(side="left", padx=(theme.SPACE_XS, 0))
+        self._flow_job: str | None = None
+        top = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
+        top.pack(fill="x", padx=(_PAD_X, 6), pady=(6, 0))
+        # The buttons are packed first: when the line is short of room, pack takes it from the last widget packed,
+        # and the count is the one that can shrink.
         ctk.CTkButton(
-            self, text="", image=get_icon("x", 14, _TEXT), width=26, height=26, corner_radius=6,
+            top, text="", image=get_icon("x", 14, _TEXT), width=26, height=26, corner_radius=6,
             fg_color=theme.TRANSPARENT, hover_color=_OUTLINE, command=on_clear,
-        ).pack(side="right", padx=(0, 6))
+        ).pack(side="right")
+        self._button(top, "Marcar conferidas", on_confirm).pack(side="right", padx=(0, theme.SPACE_XS))
+        self._label = ctk.CTkLabel(top, text="", text_color=_TEXT, font=theme.font(theme.FONT_SIZE_SM, "bold"))
+        self._label.pack(side="left")
+        self._date_row = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT, height=26)
+        self._date_row.pack(fill="x", padx=_PAD_X, pady=(theme.SPACE_XS, 8))
+        self._date_row.bind("<Configure>", lambda _event: self._schedule_flow())
+        self._title = ctk.CTkLabel(
+            self._date_row, text="Aplicar data:", text_color=_TEXT, font=theme.font(theme.FONT_SIZE_SM),
+        )
+        self._items: list = [self._title]
 
-    def _button(self, text: str, command: Callable[[], None], mono: bool = False) -> ctk.CTkButton:
+    def _button(self, parent, text: str, command: Callable[[], None], mono: bool = False) -> ctk.CTkButton:
         return ctk.CTkButton(
-            self._date_row if mono else self, text=text, width=0, height=26, corner_radius=6, border_width=1,
+            parent, text=text, width=0, height=26, corner_radius=6, border_width=1,
             fg_color=_BG, hover_color=_OUTLINE, border_color=_OUTLINE,
             text_color=_TEXT, font=theme.font(theme.FONT_SIZE_SM, mono=mono), command=command,
         )
 
     def update_selection(self, count: int, dates: list[date]) -> None:
-        self._label.configure(text=f"{selection_label(count)}  ·  aplicar data:")
+        self._label.configure(text=selection_label(count))
         dates = dates[:_MAX_DATES]
         if dates == self._dates:
             return  # rebuilding the buttons on every click would flicker
         self._dates = dates
-        for child in self._date_row.winfo_children():
-            child.destroy()
-        if not dates:
-            ctk.CTkLabel(
+        for item in self._items[1:]:
+            item.destroy()
+        if dates:
+            items = [self._button(self._date_row, short(value), lambda v=value: self._on_apply(v), mono=True)
+                     for value in dates]
+        else:
+            items = [ctk.CTkLabel(
                 self._date_row, text=_NO_DATES, text_color=_TEXT, font=theme.font(theme.FONT_SIZE_SM),
-            ).pack(side="left", padx=theme.SPACE_XS)
-        for value in dates:
-            self._button(short(value), lambda v=value: self._on_apply(v), mono=True).pack(
-                side="left", padx=(theme.SPACE_XS, 0),
-            )
+            )]
+        self._items = [self._title, *items]
+        self._schedule_flow()
+
+    def _schedule_flow(self) -> None:
+        if self._flow_job is None:
+            self._flow_job = self.after_idle(self._flow)
+
+    def _flow(self) -> None:
+        self._flow_job = None
+        flow(self._date_row, self._items, theme.SPACE_XS)
+
+    def destroy(self) -> None:
+        if self._flow_job is not None:
+            self.after_cancel(self._flow_job)
+            self._flow_job = None
+        super().destroy()
