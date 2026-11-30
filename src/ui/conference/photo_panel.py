@@ -32,7 +32,7 @@ class PhotoPanel(ctk.CTkFrame):
     strip only serves to find the date box), the date box enlarged and, beside it, the fields."""
 
     def __init__(self, parent, on_previous: Callable[[], None], on_next: Callable[[], None],
-                 on_nfe: Callable[[str], None], on_date: Callable[[str], None],
+                 on_nfe: Callable[[str], bool], on_date: Callable[[str], bool],
                  on_pick_date: Callable[[date], None]):
         super().__init__(
             parent, fg_color=theme.SURFACE, border_color=theme.BORDER, border_width=1, corner_radius=theme.RADIUS_CARD,

@@ -28,47 +28,54 @@ class _Input(ctk.CTkFrame):
     beside the list has no room for "do sistema, não é alterada" there."""
 
     def __init__(self, parent, title: str, placeholder: str, apply_mask: Callable[[str], str],
-                 on_commit: Callable[[str], None]):
+                 on_commit: Callable[[str], bool]):
         super().__init__(parent, fg_color=theme.TRANSPARENT)
         self._mask = apply_mask
         self._on_commit = on_commit
         ctk.CTkLabel(
             self, text=title, text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM),
         ).pack(anchor="w")
-        self._text = ctk.StringVar(self)
-        self._text.trace_add("write", lambda *_: self._apply_mask())
+        # No textvariable: CTkEntry shows its placeholder only without one, so the mask works on the keys.
         self.entry = ctk.CTkEntry(
-            self, textvariable=self._text, height=38, placeholder_text=placeholder, corner_radius=theme.RADIUS_INPUT,
+            self, height=38, placeholder_text=placeholder, corner_radius=theme.RADIUS_INPUT,
             border_width=1, fg_color=theme.INPUT_BG, border_color=theme.BORDER_INPUT, text_color=theme.TEXT,
             placeholder_text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_INPUT, mono=True),
         )
         self.entry.pack(fill="x", pady=(6, 0))
         self.origin = ctk.CTkLabel(self, text="", anchor="w", height=18, font=theme.font(theme.FONT_SIZE_XS))
         self.origin.pack(fill="x", pady=(2, 0))
+        self.entry.bind("<KeyRelease>", lambda _event: self._apply_mask())
         self.entry.bind("<Return>", lambda _event: self.commit())
         self.entry.bind("<FocusOut>", lambda _event: self.commit())
 
     def _apply_mask(self) -> None:
-        text = self._text.get()
+        text = self.entry.get()
         masked = self._mask(text)
-        if masked != text:  # setting the same text again would fire the trace once more
-            self._text.set(masked)
+        if masked != text:
+            self._replace(masked)
             self.entry.icursor("end")
+
+    def _replace(self, text: str) -> None:
+        self.entry.delete(0, "end")
+        if text:
+            self.entry.insert(0, text)
+        elif self.focus_get() is not self.entry._entry:
+            # CTkEntry starts out as focused, so an emptied field shows its placeholder only after it has had and
+            # lost the focus once: show it now.
+            self.entry._activate_placeholder()
 
     def pending(self) -> str | None:
         """The text to apply, or None when the field is locked."""
-        return self._text.get() if str(self.entry.cget("state")) == "normal" else None
+        return self.entry.get() if str(self.entry.cget("state")) == "normal" else None
 
-    def commit(self, text: str | None = None) -> None:
+    def commit(self, text: str | None = None) -> bool:
+        """Hands the text over; False when it was refused (the view shows why)."""
         text = self.pending() if text is None else text
-        if text is not None:
-            self._on_commit(text)
+        return True if text is None else self._on_commit(text)
 
     def set_value(self, text: str, locked: bool) -> None:
-        self.entry.configure(state="normal")
-        self._text.set(text)
-        if not text:  # CTkEntry shows its placeholder only when emptied through it
-            self.entry.delete(0, "end")
+        self.entry.configure(state="normal")  # a readonly CTkEntry keeps its placeholder over the new text
+        self._replace(text)
         self.entry.configure(state="readonly" if locked else "normal")
 
     def set_origin(self, text: str, color: str, border: str) -> None:
@@ -80,7 +87,7 @@ class PhotoFields(ctk.CTkFrame):
     """The NF-e and the delivery date of the open photo with their origins (R11, R12), the dates already used
     in the review and the date hint from the file name (R13)."""
 
-    def __init__(self, parent, on_nfe: Callable[[str], None], on_date: Callable[[str], None],
+    def __init__(self, parent, on_nfe: Callable[[str], bool], on_date: Callable[[str], bool],
                  on_pick_date: Callable[[date], None]):
         super().__init__(parent, fg_color=theme.TRANSPARENT)
         self._on_pick_date = on_pick_date
@@ -188,12 +195,18 @@ class PhotoFields(ctk.CTkFrame):
         self._draw_dates(())
         self._hint.pack_forget()
 
-    def commit_pending(self) -> None:
-        """Applies what is typed in the fields, before another photo is opened. Both are read first: applying
-        one redraws the fields, which would overwrite the other."""
+    def commit_pending(self) -> bool:
+        """Applies what is typed in the fields, before anything redraws them (another photo, a date button).
+        Both are read first: applying one redraws the fields, which would overwrite the other. False when a
+        value was refused: its message stays and the cursor goes to that field, so it is not lost unseen."""
         nfe, typed_date = self._nfe.pending(), self._date.pending()
-        self._nfe.commit(nfe)
-        self._date.commit(typed_date)
+        nfe_ok = self._nfe.commit(nfe)
+        date_ok = self._date.commit(typed_date)
+        if not nfe_ok:
+            self.focus_field("nfe")
+        elif not date_ok:
+            self.focus_field("date")
+        return nfe_ok and date_ok
 
     def clear_error(self, field: Field) -> None:
         if self._errors.pop(field, None) is not None:
