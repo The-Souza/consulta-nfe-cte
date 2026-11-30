@@ -90,6 +90,7 @@ class ConferenceView(ctk.CTkFrame):
         self._pending: set[str] = set()  # photos on screen whose changed file is being read again
         self._confirmed_before: set[str] = set()  # photos confirmed when the running reload copied them
         self._away = False  # the window lost the focus to another app: getting it back reloads the folder
+        self._away_job: str | None = None  # the check of whether the focus left the window, after a FocusOut
         self._render_job: str | None = None
         self._save_job: str | None = None
         self._dirty = False  # photos changed since the last save
@@ -251,10 +252,11 @@ class ConferenceView(ctk.CTkFrame):
     def _on_focus_out(self, _event=None) -> None:
         # Within the window the focus lands on another widget right after: only then is it known whether the
         # window itself lost it.
-        if not self._destroyed:
-            self.after_idle(self._check_away)
+        if not self._destroyed and self._away_job is None:
+            self._away_job = self.after_idle(self._check_away)
 
     def _check_away(self) -> None:
+        self._away_job = None
         if self._destroyed:
             return
         # A native dialog of the app (the file picker) also counts as away: closing it only compares the folder
@@ -377,6 +379,8 @@ class ConferenceView(ctk.CTkFrame):
         self._render()
         if finished:
             # Photos dropped in the folder during the load: the focus came back while it ran and was ignored.
+            # This checks the folder, so a focus mark left from then must not reload it again mid-typing.
+            self._away = False
             self._reload_if_changed()
 
     def _render(self) -> None:
@@ -540,6 +544,9 @@ class ConferenceView(ctk.CTkFrame):
         if self._render_job is not None:
             self.after_cancel(self._render_job)
             self._render_job = None
+        if self._away_job is not None:
+            self.after_cancel(self._away_job)
+            self._away_job = None
         for sequence, binding in self._focus_bindings.items():
             self._top.unbind(sequence, binding)
         self._save()
