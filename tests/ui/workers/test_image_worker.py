@@ -17,11 +17,13 @@ AREA = np.arange(10 * 50 * 3, dtype=np.uint8).reshape(10, 50, 3)
 class FakePipeline:
     """process() and date_area() scripted per file name; an Exception is raised."""
 
-    def __init__(self, results: dict | None = None, boxes: dict | None = None):
+    def __init__(self, results: dict | None = None, boxes: dict | None = None, photo_boxes: dict | None = None):
         self.results = results or {}
         self.boxes = boxes or {}
+        self.photo_boxes = photo_boxes or {}  # name -> (y0, y1, x0, x1) in the whole photo, or None
         self.processed: list[tuple[str, bool]] = []
         self.dated: list[str] = []
+        self.dated_in_photo: list[str] = []
         self._current = None
 
     def process(self, path, use_ocr=True):
@@ -41,6 +43,14 @@ class FakePipeline:
             return DateArea(area, anchored=False)
         return DateArea(area[:, box[0]:box[1]], anchored=True, bounds=box)
 
+    def date_area_in_photo(self, photo):
+        self.dated_in_photo.append(self._current)
+        box = self.photo_boxes.get(self._current)
+        if box is None:
+            return DateArea(photo, anchored=False)
+        y0, y1, x0, x1 = box
+        return DateArea(photo[y0:y1, x0:x1], anchored=True)
+
 
 class Recorder:
     def __init__(self):
@@ -57,7 +67,8 @@ class Recorder:
 def make(fake: FakePipeline, rec: Recorder, cache_size: int = 30, after=None) -> ImageWorker:
     return ImageWorker(
         after_fn=after or (lambda _delay, fn, *args: fn(*args)), on_ready=rec,
-        process=fake.process, find_date=fake.date_area, cache_size=cache_size,
+        process=fake.process, find_date=fake.date_area, find_date_in_photo=fake.date_area_in_photo,
+        cache_size=cache_size,
     )
 
 
@@ -213,16 +224,27 @@ class TestImages:
         drain(worker)
         assert rec.ready[0][1].upright is UPRIGHT
 
-    def test_a_photo_without_qr_has_only_the_whole_photo(self):
-        fake = FakePipeline({"a.jpg": CanhotoResult(Path("a.jpg"), upright=UPRIGHT)})
+    def test_a_photo_without_qr_has_its_date_box_looked_for_in_the_whole_photo(self):
+        """Not saved in the progress: only receipt-area columns are, so it is looked for again on reopening."""
+        fake = FakePipeline({"a.jpg": CanhotoResult(Path("a.jpg"), upright=UPRIGHT)}, photo_boxes={"a.jpg": (5, 25, 10, 50)})
         rec = Recorder()
         worker = make(fake, rec)
         worker.prepare(*item("a.jpg"))
         drain(worker)
         prepared = rec.ready[0][1]
         assert prepared.upright is UPRIGHT
-        assert prepared.strip is None and prepared.receipt_area is None and prepared.date is None
-        assert fake.dated == []
+        assert prepared.strip is None and prepared.receipt_area is None
+        assert np.array_equal(prepared.date, UPRIGHT[5:25, 10:50]) and prepared.date_box is None
+        assert fake.dated == [] and fake.dated_in_photo == ["a.jpg"]
+
+    def test_a_photo_without_qr_and_no_date_box_found_has_only_the_whole_photo(self):
+        fake = FakePipeline({"a.jpg": CanhotoResult(Path("a.jpg"), upright=UPRIGHT)})
+        rec = Recorder()
+        worker = make(fake, rec)
+        worker.prepare(*item("a.jpg"))
+        drain(worker)
+        prepared = rec.ready[0][1]
+        assert prepared.upright is UPRIGHT and prepared.date is None and prepared.date_box is None
 
 
 class TestFailures:
