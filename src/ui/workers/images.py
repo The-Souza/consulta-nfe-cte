@@ -9,13 +9,13 @@ import cv2
 import numpy as np
 
 import image_pipeline
-from image_pipeline.date_area import DateArea, date_area
+from image_pipeline.date_area import DateArea, date_area, date_area_in_photo
 
 logger = logging.getLogger(__name__)
 
 _CACHE_SIZE = 30  # prepared photos kept in memory: the open one and its neighbors (plan, "Memória")
-# The whole photo is kept at screen size: enough for the panel and "Ver original", while 30 camera photos at
-# full size (12 MP) would take over a gigabyte.
+# The whole photo is kept at screen size: enough for the panel and for the date box of a photo without QR,
+# while 30 camera photos at full size (12 MP) would take over a gigabyte.
 _MAX_SIDE = 1600
 _FAILED = "Não foi possível preparar esta foto."
 
@@ -61,12 +61,14 @@ class ImageWorker:
         on_ready: Callable[[str, Prepared], None],
         process: Callable = image_pipeline.process,
         find_date: Callable[[np.ndarray], DateArea] = date_area,
+        find_date_in_photo: Callable[[np.ndarray], DateArea] = date_area_in_photo,
         cache_size: int = _CACHE_SIZE,
     ):
         self._after      = after_fn
         self._on_ready   = on_ready
         self._process    = process
         self._find_date  = find_date
+        self._find_date_in_photo = find_date_in_photo
         self._cache_size = cache_size
         self._queue: OrderedDict[str, Item] = OrderedDict()  # name -> item, in the order to prepare
         self._cache: OrderedDict[str, Prepared] = OrderedDict()  # least recently used first
@@ -184,8 +186,11 @@ class ImageWorker:
             return Prepared(None, None, None, None, None, error=result.error)
         upright = _screen_size(result.upright)
         area = result.receipt_area
-        if area is None:  # no QR: only the whole photo (R9)
-            return Prepared(upright, None, None, None, None)
+        if area is None:
+            # No QR: the labels are looked for in the whole photo. Not saved: the progress keeps receipt-area
+            # columns only, so it is looked for again on reopening (rare, 1 to 3 s).
+            found = self._find_date_in_photo(upright)
+            return Prepared(upright, None, None, found.image if found.anchored else None, None)
         # A box saved by another build may not fit a receipt area of another size: it is looked for again.
         if date_box is None or not _fits(date_box, area.shape[1]):
             found = self._find_date(area)
