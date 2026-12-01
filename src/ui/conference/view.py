@@ -192,6 +192,8 @@ class ConferenceView(ctk.CTkFrame):
             else:
                 self.banner.show(Tone.WARNING, problem)
             return
+        if self._current is not None:
+            self.panel.fields.commit_pending()  # what is typed belongs to the previous folder's photo
         self._save()  # what was reviewed in the previous folder
         if self._dirty:
             # It could not be saved: switching now would lose it. The user tries again in a moment.
@@ -425,14 +427,15 @@ class ConferenceView(ctk.CTkFrame):
         """Opens a photo in the panel; its images come from memory at once or from the image worker (R9, R10)."""
         if self._images is None or self._work is None:
             return
-        if self._current is not None and name != self._current and not self.panel.fields.commit_pending():
-            # A click on the list takes no focus, so what is typed is applied to the photo left behind first. A
-            # refused value keeps the photo open with its message, instead of being lost unseen.
-            return
+        # A click on the list takes no focus, so what is typed is applied first: to the photo left behind, or to
+        # the same photo when it is opened again (a click on its row, or read again after its file changed).
+        applied = self._current is None or self.panel.fields.commit_pending()
+        if not applied and name != self._current:
+            return  # a refused value keeps the photo open with its message, instead of being lost unseen
         self._current = name
         self.list.set_current(name)
         self._show_header()
-        self._show_fields(values=True)
+        self._show_fields(values=applied)  # a refused value of this photo stays in its field
         shown = [photo.name for photo, _ in self._batch.rows(self._chip)]
         kept = self._images.cached(name)
         if kept is None:

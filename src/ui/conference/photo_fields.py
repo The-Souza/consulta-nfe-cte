@@ -225,21 +225,29 @@ class PhotoFields(ctk.CTkFrame):
         """Applies what is typed in the fields, before anything redraws them (another photo, a date button).
         Both are read first: applying one redraws the fields, which would overwrite the other. False when a
         value was refused: its message stays and the cursor goes to that field, so it is not lost unseen."""
-        nfe, typed_date = self._nfe.pending(), self._date.pending()
-        nfe_ok = self._nfe.commit(nfe)
-        date_ok = self._date.commit(typed_date)
-        if not nfe_ok:
-            self.focus_field("nfe")
-        elif not date_ok:
-            self.focus_field("date")
-        return nfe_ok and date_ok
+        typed = {"nfe": self._nfe.pending(), "date": self._date.pending()}
+        refused = {}
+        for field, text in typed.items():
+            if not self._input(field).commit(text):
+                refused[field] = (text, self._errors.get(field, ""))
+        # A value applied in the other field redraws both from the photo: put each refused text and its message
+        # back, so neither is lost unseen.
+        for field, (text, message) in refused.items():
+            self._input(field)._replace(text)
+            self.show_error(field, message)
+        if refused:
+            self.focus_field(next(iter(refused)))
+        return not refused
+
+    def _input(self, field: Field) -> "_Input":
+        return self._nfe if field == "nfe" else self._date
 
     def clear_error(self, field: Field) -> None:
         if self._errors.pop(field, None) is not None:
             self._draw_origins()
 
     def focus_field(self, field: Field) -> None:
-        (self._nfe if field == "nfe" else self._date).entry.focus_set()
+        self._input(field).entry.focus_set()
 
     def destroy(self) -> None:
         if self._flow_job is not None:
