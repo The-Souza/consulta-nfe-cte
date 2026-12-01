@@ -56,7 +56,7 @@ class _Input(ctk.CTkFrame):
         self._drawn = ""  # the text last drawn from the photo: only a different one is applied
         self.entry.bind("<KeyPress>", self._on_key)
         self.entry.bind("<KeyRelease>", lambda _event: self._apply_mask())
-        self.entry.bind("<Return>", lambda _event: self.commit())
+        # Enter is handled by the screen (R16): it applies what is typed and confirms, once
         self.entry.bind("<FocusOut>", lambda _event: self._on_focus_out())
 
     def _on_focus_out(self) -> None:

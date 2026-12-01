@@ -69,6 +69,9 @@ _DISCARD_FAILED = (
 _DUPLICATE = "A NF-e {nfe} já está em outra foto ({other}). Provavelmente o motorista mandou duas vezes."
 _DUPLICATE_START = _DUPLICATE.split("{")[0]
 _SESSION_LOST = "Sessão expirada. Saia e entre de novo."  # as on the other screens
+# Modifier bits of a Tk key event on Windows: with them a key belongs to another shortcut, not the review's
+_CONTROL = 0x4
+_ALT = 0x20000
 
 
 def _prepared(root: Path) -> tuple[WorkFolder | None, str | None]:
@@ -172,7 +175,9 @@ class ConferenceView(ctk.CTkFrame):
             "<FocusOut>": self._top.bind("<FocusOut>", self._on_focus_out, add="+"),
             # The keyboard of the review (R16); unbound with the others when the screen is left
             "<KeyPress>": self._top.bind("<KeyPress>", self._on_key, add="+"),
+            "<KeyRelease>": self._top.bind("<KeyRelease>", self._on_key_release, add="+"),
         }
+        self._enter_held = False  # an Enter that already confirmed, until the key is released
         self._open(local_config.work_folder())
 
     def _build_header(self, main: ctk.CTkFrame) -> None:
@@ -784,7 +789,11 @@ class ConferenceView(ctk.CTkFrame):
         if self._destroyed or self._current is None:
             return None
         field = self.panel.fields.focused_field()
-        action = key_action(event.keysym, in_field=field is not None)
+        modified = bool(event.state & (_CONTROL | _ALT))
+        action = key_action(event.keysym, in_field=field is not None, modified=modified)
+        if isinstance(action, Confirm) and self._enter_held:
+            # The key repeats while held down: one press confirms one photo, never the ones after it unseen
+            return "break"
         if isinstance(action, Step):
             self._step(action.offset)
         elif isinstance(action, PickDate):
@@ -792,11 +801,16 @@ class ConferenceView(ctk.CTkFrame):
             if action.number <= len(dates):
                 self._pick_date(dates[action.number - 1])
         elif isinstance(action, Confirm):
+            self._enter_held = True
             self._confirm_current()
         elif isinstance(action, Undo):
             self.panel.fields.restore(field)
             self.focus_set()  # out of the field: the shortcuts work again without the mouse
         return "break" if action is not None else None
+
+    def _on_key_release(self, event) -> None:
+        if event.keysym in ("Return", "KP_Enter"):
+            self._enter_held = False
 
     def _check_portal(self, photos) -> None:
         """Queues the invoices still without an answer, or whose portal was unavailable."""
