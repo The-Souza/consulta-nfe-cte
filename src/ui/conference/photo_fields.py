@@ -134,7 +134,8 @@ class _Input(ctk.CTkFrame):
 
     def set_value(self, text: str, locked: bool) -> None:
         self.entry.configure(state="normal")  # a readonly CTkEntry keeps its placeholder over the new text
-        self._replace(text)
+        if self.entry.get() != text:  # the same text is left alone, or the cursor in it jumps to the end
+            self._replace(text)
         self._drawn = text
         self.entry.configure(state="readonly" if locked else "normal")
 

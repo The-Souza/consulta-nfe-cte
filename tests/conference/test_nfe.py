@@ -47,8 +47,12 @@ class TestParse:
     def test_a_number_is_read(self):
         assert parse_nfe("4396825") == 4396825
 
-    def test_leading_zeros_as_printed_on_the_stub_are_ignored(self):
-        assert parse_nfe("004396825") == 4396825
+    @pytest.mark.parametrize("text", ["012345", "004396825"])
+    def test_a_leading_zero_is_refused(self, text):
+        """No invoice number starts with zero. A zero left by deleting the first digit of "4012345" must not be
+        dropped on applying, which would save another invoice (12345)."""
+        with pytest.raises(NfeError):
+            parse_nfe(text)
 
     @pytest.mark.parametrize("text", ["", "   "])
     def test_an_empty_field_has_no_number(self, text):

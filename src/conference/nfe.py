@@ -25,10 +25,11 @@ def refuses_key(char: str, position: int) -> bool:
 
 
 def parse_nfe(text: str) -> int | None:
-    """The number in `text`, or None when it is empty. Leading zeros, as printed on the stub, are ignored."""
+    """The number in `text`, or None when it is empty. No invoice number starts with zero (nor is zero)."""
     text = text.strip()
     if not text:
         return None
-    if not set(text) <= _DIGITS or len(text) > _MAX_DIGITS or int(text) == 0:
+    # A leading zero is refused, not dropped: one left by deleting the first digit would save another invoice
+    if not set(text) <= _DIGITS or len(text) > _MAX_DIGITS or text.startswith("0"):
         raise NfeError("NF-e inválida")
     return int(text)
