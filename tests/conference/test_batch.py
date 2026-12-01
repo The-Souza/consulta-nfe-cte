@@ -269,7 +269,7 @@ class TestDates:
         assert not b.photo("c.jpg").confirmed
 
     def test_the_results_name_the_photos_that_changed(self):
-        """Only those leave the selection; the ones left out stay checked, to fix them (#78)."""
+        """After "Marcar conferidas" the confirmed ones leave the selection and those left out stay checked (#78)."""
         b = batch(p("a.jpg", 1), p("b.jpg", 2, system_date=D13), p("c.jpg", 3, D14), p("d.jpg", None, D14))
         assert b.apply_date(["a.jpg", "b.jpg"], D14).changed_names == ("a.jpg",)
         assert b.confirm_many(["a.jpg", "c.jpg", "d.jpg"]).changed_names == ("a.jpg", "c.jpg")

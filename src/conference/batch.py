@@ -127,7 +127,8 @@ class DateResult:
 
     changed: int
     locked: int
-    changed_names: tuple[str, ...] = field(default=(), compare=False)  # they leave the selection (#78)
+    # The screen keeps the whole selection after a batch date: "Marcar conferidas" on the same photos is next
+    changed_names: tuple[str, ...] = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)
