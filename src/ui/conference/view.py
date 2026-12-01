@@ -15,6 +15,7 @@ from conference.batch import Batch, Chip, DuplicateUnresolved, MissingField, nei
 from conference.folders import WorkFolder, snapshot
 from conference.dates import DateError, full, parse_date
 from conference.labels import chip_tone, fields_of, panel_title, position_label
+from conference.lookup import apply_answer, system_notice, to_check
 from conference.names import shorten_middle
 from conference.nfe import NfeError, parse_nfe
 from conference.photo import Photo
@@ -33,6 +34,7 @@ from ui.widgets.filter_chips import FilterChips
 from ui.widgets.topbar import make_topbar
 from ui.workers.images import ImageWorker, Prepared
 from ui.workers.load import LoadWorker
+from ui.workers.portal import PortalWorker
 from utils.status import Tone
 
 logger = logging.getLogger(__name__)
@@ -58,6 +60,7 @@ _DISCARD_FAILED = (
 )
 _DUPLICATE = "A NF-e {nfe} já está em outra foto ({other}). Provavelmente o motorista mandou duas vezes."
 _DUPLICATE_START = _DUPLICATE.split("{")[0]
+_SESSION_LOST = "Sessão expirada. Saia e entre de novo."  # as on the other screens
 
 
 def _prepared(root: Path) -> tuple[WorkFolder | None, str | None]:
@@ -86,8 +89,12 @@ class ConferenceView(ctk.CTkFrame):
     """The new upload screen: load the photos of the work folder and review them (Etapa 6)."""
 
     def __init__(self, parent, user_name: str, on_logout: Callable[[], None], on_back: Callable[[], None] | None,
-                 on_legacy: Callable[[], None]):
+                 on_legacy: Callable[[], None], session=None, relogin: Callable[[], object] | None = None):
         super().__init__(parent, fg_color=theme.BG, corner_radius=0)
+        self._session = session
+        self._relogin = relogin
+        # One per work folder (R14): the invoices go to the portal in the background. None without a session.
+        self._portal: PortalWorker | None = None
         self._work: WorkFolder | None = None
         self._batch = Batch()
         self._loading = False
@@ -240,6 +247,15 @@ class ConferenceView(ctk.CTkFrame):
             self._images.stop()
         self._images = ImageWorker(after_fn=self.after, on_ready=self._on_images)
         self._images.start()
+        if self._portal is not None:
+            self._portal.stop()
+            self._portal = None
+        if self._session is not None and self._relogin is not None:
+            self._portal = PortalWorker(
+                self._session, self._relogin, after_fn=self.after, on_result=self._on_answer,
+                on_session_lost=self._on_session_lost,
+            )
+            self._portal.start()
         # A failed save of the previous folder must not carry over: saving the still empty batch would wipe
         # this folder's progress.
         self._dirty = False
@@ -356,6 +372,7 @@ class ConferenceView(ctk.CTkFrame):
             self._batch = Batch(reloaded(self._batch.all_photos(), photos, self._listed, self._confirmed_before))
             self._pending = set(self._listed) - {photo.name for photo in photos}
             self._schedule_save()
+        self._check_portal(self._batch.visible())
         self._render()
 
     def _on_photo(self, photo: Photo, done: int, total: int) -> None:
@@ -367,6 +384,7 @@ class ConferenceView(ctk.CTkFrame):
             # Another file under that name is a new photo and comes in (#75).
             return
         self._batch.add(photo)
+        self._check_portal([photo])
         if self._images is not None:
             self._images.forget(photo.name)  # read just now: new or changed content, older images are stale
             if photo.name == self._current:
@@ -456,6 +474,7 @@ class ConferenceView(ctk.CTkFrame):
         # Another photo: both fields show it. The same one again: a refused value of it stays in its field.
         self._show_fields(values=applied or another, force=("nfe", "date") if another else ())
         self._load_images(name)
+        self._check_first(name)
 
     def _refresh_open_photo(self) -> None:
         """The open photo was read again in the background (its file changed). Nothing typed is applied, since
@@ -483,6 +502,7 @@ class ConferenceView(ctk.CTkFrame):
         self.panel.show_photo(
             panel_title(photo), self._batch.status(photo.name), photo.name, position_label(at, len(shown)),
         )
+        self.panel.show_notice(system_notice(photo, checking=self._portal is not None))
         self._show_fields(values=False)
 
     # ------------------------------------------------------------------
@@ -526,7 +546,8 @@ class ConferenceView(ctk.CTkFrame):
             # text would stay "typed" and be applied over a later reading of the photo.
             self.panel.fields.restore("nfe")
             return True
-        photo.set_nfe(nfe)
+        photo.set_nfe(nfe)  # a new number drops the old answer: the portal is asked again, first (R11)
+        self._check_first(photo.name)
         self._field_applied()
         return True
 
@@ -709,6 +730,43 @@ class ConferenceView(ctk.CTkFrame):
         return [photo.name for photo in self._batch.all_photos()]
 
     # ------------------------------------------------------------------
+    # PORTAL (R14, R15)
+    # ------------------------------------------------------------------
+
+    def _check_portal(self, photos) -> None:
+        """Queues the invoices still without an answer, or whose portal was unavailable."""
+        if self._portal is not None:
+            self._portal.enqueue(to_check(photos))
+
+    def _check_first(self, name: str) -> None:
+        """The photo on screen goes first, also to ask again an "indisponível" (R14)."""
+        photo = self._batch.photo(name)
+        if self._portal is not None and to_check([photo]):
+            self._portal.prioritize(photo.nfe)
+
+    def _on_answer(self, nfe: int, info) -> None:
+        """Every photo that still has the invoice takes the answer; a system date locks the field (R14). Saved,
+        to show when the app is reopened, never to send (R15)."""
+        if self._destroyed:
+            return
+        changed = apply_answer(self._batch.all_photos(), nfe, info)
+        if not changed:
+            return
+        self._schedule_save()
+        self._render()
+        if self._current in changed:
+            self._show_fields(values=True)  # a portal date locks the field and replaces what was typed in it
+
+    def _on_session_lost(self) -> None:
+        """The checks stop (the worker already did); the dates can still be typed."""
+        if self._destroyed:
+            return
+        self._portal = None
+        self.banner.show(Tone.ERROR, _SESSION_LOST)
+        if self._current is not None:
+            self._show_header()
+
+    # ------------------------------------------------------------------
     # PROGRESS FILE
     # ------------------------------------------------------------------
 
@@ -748,6 +806,8 @@ class ConferenceView(ctk.CTkFrame):
         self._cancel()
         if self._images is not None:
             self._images.stop()
+        if self._portal is not None:
+            self._portal.stop()
         if self._render_job is not None:
             self.after_cancel(self._render_job)
             self._render_job = None

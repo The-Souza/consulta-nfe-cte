@@ -24,6 +24,7 @@ class UploadFrame(ctk.CTkFrame):
     def _show_new(self) -> None:
         self._swap(ConferenceView(
             self, self._user_name, on_logout=self._on_logout, on_back=self._on_back, on_legacy=self._show_legacy,
+            session=self._session, relogin=self._relogin,
         ))
 
     def _show_legacy(self) -> None:
