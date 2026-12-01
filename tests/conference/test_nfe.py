@@ -19,6 +19,16 @@ class TestMask:
     def test_keeps_only_the_digits(self, typed, shown):
         assert nfe_mask(typed) == shown
 
+    @pytest.mark.parametrize(("typed", "shown"), [
+        ("004396825", "4396825"),
+        ("0", ""),
+        ("00", ""),
+        ("4300", "4300"),
+    ])
+    def test_takes_no_leading_zero(self, typed, shown):
+        """No invoice number starts with zero: the zeros printed before it on the stub are not typed."""
+        assert nfe_mask(typed) == shown
+
     def test_a_pasted_access_key_is_refused_not_cut(self):
         key = "35261147508411000000550010043968251000000000"
         with pytest.raises(NfeError):

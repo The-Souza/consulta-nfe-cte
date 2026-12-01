@@ -12,9 +12,10 @@ class NfeError(ValueError):
 
 
 def nfe_mask(text: str) -> str:
-    """Only the digits, on every keystroke. Not cut at nine: a pasted access key must be refused by parse_nfe,
-    not turned into its first nine digits, another invoice's number."""
-    return "".join(char for char in text if char in _DIGITS)
+    """Only the digits, on every keystroke, with no leading zero: no invoice number starts with one, and the
+    zeros printed before it on the stub are not typed. Not cut at nine: a pasted access key must be refused by
+    parse_nfe, not turned into its first nine digits, another invoice's number."""
+    return "".join(char for char in text if char in _DIGITS).lstrip("0")
 
 
 def parse_nfe(text: str) -> int | None:
