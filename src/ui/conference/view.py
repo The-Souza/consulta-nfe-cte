@@ -362,8 +362,9 @@ class ConferenceView(ctk.CTkFrame):
         if self._destroyed:
             return
         self._pending.discard(photo.name)
-        if self._discarded(photo.name):
+        if self._batch.ignores_read(photo):
             # Discarded while it was read (#68): the screen decides, a read in the background does not undo it.
+            # Another file under that name is a new photo and comes in (#75).
             return
         self._batch.add(photo)
         if self._images is not None:
@@ -650,12 +651,6 @@ class ConferenceView(ctk.CTkFrame):
     def _shown(self) -> list[str]:
         return [photo.name for photo, _ in self._batch.rows(self._chip)]
 
-    def _discarded(self, name: str) -> bool:
-        try:
-            return self._batch.photo(name).discarded
-        except KeyError:
-            return False
-
     def _confirm_current(self) -> None:
         """"Confirmar e próxima" (R17): what is typed is applied first; a photo missing its number or date is not
         confirmed and the cursor goes to that field; a duplicate is compared first. Then the next pending one."""
@@ -687,14 +682,20 @@ class ConferenceView(ctk.CTkFrame):
         try:
             self._work.discard(name)
         except FileNotFoundError:
-            pass  # already gone from the folder: it leaves the list all the same
+            if not self._work.inputs_dir.is_dir():
+                # The folder itself is gone for a moment (a network drive, a pen drive): the file was not moved
+                self.banner.show(Tone.WARNING, _DISCARD_FAILED)
+                return
+            # Only the file is gone from the folder: it leaves the list all the same
         except OSError:
             logger.warning("Could not move %s to the discarded folder", name, exc_info=True)
             self.banner.show(Tone.WARNING, _DISCARD_FAILED)
             return
         self._batch.discard(name)
         self._checked.discard(name)
-        self._snapshot.pop(name, None)  # this change of the folder is ours: no reload for it
+        # This change of the folder is ours: no reload for it, also when a running load ends with its own listing
+        self._snapshot.pop(name, None)
+        self._load_snapshot.pop(name, None)
         self._schedule_save()
         shown = self._shown()
         following = self._batch.next_pending(name, shown) or step_from(shown, self._names(), name, 1) or (
