@@ -4,7 +4,7 @@ It only changes the photos in memory: moving files (discarding) is up to the cal
 """
 
 from collections.abc import Collection, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
 from typing import Literal
@@ -127,6 +127,7 @@ class DateResult:
 
     changed: int
     locked: int
+    changed_names: tuple[str, ...] = field(default=(), compare=False)  # they leave the selection (#78)
 
 
 @dataclass(frozen=True)
@@ -136,6 +137,7 @@ class ConfirmResult:
     confirmed: int
     incomplete: int  # missing the invoice number or the date
     duplicates: int  # compared first
+    changed_names: tuple[str, ...] = field(default=(), compare=False)  # they leave the selection (#78)
 
 
 @dataclass(frozen=True)
@@ -218,7 +220,8 @@ class Batch:
 
     def apply_date(self, names: Iterable[str], value: date) -> DateResult:
         """Types `value` on the given photos, skipping those with a system date (R8)."""
-        changed = locked = 0
+        changed: list[str] = []
+        locked = 0
         for name in names:
             photo = self._photos[name]
             if photo.discarded or photo.typed_date == value and not photo.date_locked:
@@ -227,8 +230,8 @@ class Batch:
                 locked += 1
                 continue
             photo.set_typed_date(value)
-            changed += 1
-        return DateResult(changed, locked)
+            changed.append(name)
+        return DateResult(len(changed), locked, tuple(sorted(changed, key=str.casefold)))
 
     def confirm(self, name: str) -> None:
         photo = self._photos[name]
@@ -244,17 +247,18 @@ class Batch:
         """Confirms the photos that have an invoice number and a date and are not duplicates: which photo of
         a duplicate stays is decided when comparing them. Ready ones are neither confirmed again nor counted."""
         statuses = self._statuses()
-        confirmed = incomplete = duplicates = 0
+        confirmed: list[str] = []
+        incomplete = duplicates = 0
         for name in names:
             status = statuses.get(name)
             if status is Status.TO_CHECK:
                 self._photos[name].confirmed = True
-                confirmed += 1
+                confirmed.append(name)
             elif status in (Status.UNREAD, Status.NO_DATE):
                 incomplete += 1
             elif status is Status.DUPLICATE:
                 duplicates += 1
-        return ConfirmResult(confirmed, incomplete, duplicates)
+        return ConfirmResult(len(confirmed), incomplete, duplicates, tuple(sorted(confirmed, key=str.casefold)))
 
     def next_pending(self, after: str | None, shown: Sequence[str] = ()) -> str | None:
         """The next photo that is not ready, after `after` and wrapping around; `after` itself comes last.

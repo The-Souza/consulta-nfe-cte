@@ -268,6 +268,12 @@ class TestDates:
         assert [b.photo(n).date for n in ("a.jpg", "b.jpg", "c.jpg")] == [D14, D13, D14]
         assert not b.photo("c.jpg").confirmed
 
+    def test_the_results_name_the_photos_that_changed(self):
+        """Only those leave the selection; the ones left out stay checked, to fix them (#78)."""
+        b = batch(p("a.jpg", 1), p("b.jpg", 2, system_date=D13), p("c.jpg", 3, D14), p("d.jpg", None, D14))
+        assert b.apply_date(["a.jpg", "b.jpg"], D14).changed_names == ("a.jpg",)
+        assert b.confirm_many(["a.jpg", "c.jpg", "d.jpg"]).changed_names == ("a.jpg", "c.jpg")
+
     def test_apply_date_skips_discarded_photos(self):
         b = batch(p("a.jpg", 1, discarded=True))
         assert b.apply_date(["a.jpg"], D14) == DateResult(changed=0, locked=0)
