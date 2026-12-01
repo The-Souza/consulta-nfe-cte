@@ -6,9 +6,18 @@ from conference.keys import Confirm, PickDate, Step, Undo, key_action
 class TestOutsideTheFields:
     """The shortcuts of the review (R16), with the cursor out of the fields."""
 
-    @pytest.mark.parametrize(("key", "action"), [("Up", Step(-1)), ("Down", Step(1))])
+    @pytest.mark.parametrize(("key", "action"), [
+        ("Up", Step(-1)), ("Down", Step(1)),
+        ("KP_Up", Step(-1)), ("KP_Down", Step(1)),  # the keypad with NumLock off
+    ])
     def test_the_arrows_move_through_the_list(self, key, action):
         assert key_action(key, in_field=False) == action
+
+    @pytest.mark.parametrize("key", ["1", "Down", "Return"])
+    @pytest.mark.parametrize("in_field", [False, True])
+    def test_a_key_with_ctrl_or_alt_is_not_a_shortcut(self, key, in_field):
+        """Ctrl+1 of a screenshot tool must not put a date on the open photo."""
+        assert key_action(key, in_field=in_field, modified=True) is None
 
     @pytest.mark.parametrize("digit", range(1, 10))
     def test_a_digit_picks_that_batch_date(self, digit):

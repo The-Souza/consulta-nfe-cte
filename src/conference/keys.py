@@ -30,7 +30,7 @@ class Undo:
 Action = Step | PickDate | Confirm | Undo
 
 _ENTER = {"Return", "KP_Enter"}
-_STEPS = {"Up": -1, "Down": 1}
+_STEPS = {"Up": -1, "Down": 1, "KP_Up": -1, "KP_Down": 1}  # also the keypad with NumLock off
 
 
 def _digit(keysym: str) -> int | None:
@@ -39,9 +39,11 @@ def _digit(keysym: str) -> int | None:
     return int(key) if len(key) == 1 and key in "123456789" else None
 
 
-def key_action(keysym: str, in_field: bool) -> Action | None:
+def key_action(keysym: str, in_field: bool, modified: bool = False) -> Action | None:
     """What a key does. In a field the keys type (a 1 in the NF-e is a digit, not a date): only Enter and Esc
-    act there (R16)."""
+    act there (R16). With Ctrl or Alt (`modified`) no key is a shortcut: Ctrl+1 belongs to another program."""
+    if modified:
+        return None
     if keysym in _ENTER:
         return Confirm()
     if in_field:
