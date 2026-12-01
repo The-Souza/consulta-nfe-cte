@@ -21,8 +21,13 @@ class TestToCheck:
         photos = [Photo("a.jpg", "h", nfe=2), Photo("b.jpg", "h", nfe=1), Photo("c.jpg", "h", nfe=2)]
         assert to_check(photos) == [2, 1]
 
-    def test_an_unavailable_answer_is_asked_again(self):
-        assert to_check([Photo("a.jpg", "h", nfe=1, system=info("unavailable"))]) == [1]
+    def test_an_unavailable_answer_is_asked_again_when_retrying(self):
+        """When the photo is opened (R14): that is when an "indisponível" is tried again."""
+        assert to_check([Photo("a.jpg", "h", nfe=1, system=info("unavailable"))], retry=True) == [1]
+
+    def test_an_unavailable_answer_is_not_asked_again_after_a_read(self):
+        """With the portal down, every return to the window would ask again for all of them."""
+        assert to_check([Photo("a.jpg", "h", nfe=1, system=info("unavailable"))]) == []
 
     @pytest.mark.parametrize("state", ["found", "not_found", "approved", "other"])
     def test_a_saved_answer_is_not_asked_again(self, state):
@@ -62,6 +67,18 @@ class TestApplyAnswer:
         photo = Photo("a.jpg", "h", nfe=1, typed_date=D15, confirmed=True)
         apply_answer([photo], 1, info("found"))
         assert photo.date == D15 and not photo.date_locked and photo.confirmed
+
+    def test_an_unavailable_portal_does_not_wipe_a_saved_answer(self):
+        """A duplicate of a ready photo is checked while the portal times out: the ready one keeps its date."""
+        ready = Photo("a.jpg", "h", nfe=1, system=info("found", D14), confirmed=True)
+        new = Photo("b.jpg", "h", nfe=1)
+        assert apply_answer([ready, new], 1, info("unavailable")) == ["b.jpg"]
+        assert ready.date == D14 and ready.confirmed and new.system.state == "unavailable"
+
+    def test_a_real_answer_replaces_an_unavailable_one(self):
+        photo = Photo("a.jpg", "h", nfe=1, system=info("unavailable"))
+        apply_answer([photo], 1, info("found", D14))
+        assert photo.date == D14
 
     def test_a_discarded_photo_is_left_alone(self):
         photo = Photo("a.jpg", "h", nfe=1, discarded=True)

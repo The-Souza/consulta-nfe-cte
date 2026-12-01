@@ -13,16 +13,21 @@ _NOTICES = {
 }
 
 
-def to_check(photos: Iterable[Photo]) -> list[int]:
-    """The invoices still without an answer, or whose portal was unavailable, once each in order. A saved
-    answer is not asked again when the app is reopened (R15)."""
+def to_check(photos: Iterable[Photo], retry: bool = False) -> list[int]:
+    """The invoices still without an answer, once each in order; with `retry` (the photo was opened), also
+    those whose portal was unavailable (R14). Not after every read: with the portal down, each return to the
+    window would ask for all of them again. A saved answer is not asked again when the app is reopened (R15)."""
     nfes: list[int] = []
     for photo in photos:
         if photo.discarded or photo.nfe is None or photo.nfe in nfes:
             continue
-        if photo.system is None or photo.system.state == "unavailable":
+        if photo.system is None or (retry and photo.system.state == "unavailable"):
             nfes.append(photo.nfe)
     return nfes
+
+
+def _answered(photo: Photo) -> bool:
+    return photo.system is not None and photo.system.state != "unavailable"
 
 
 def apply_answer(photos: Iterable[Photo], nfe: int, info: SystemInfo) -> list[str]:
@@ -33,6 +38,8 @@ def apply_answer(photos: Iterable[Photo], nfe: int, info: SystemInfo) -> list[st
     for photo in photos:
         if photo.discarded or photo.nfe != nfe:
             continue
+        if info.state == "unavailable" and _answered(photo):
+            continue  # a portal that could not answer now does not wipe what it said before (a duplicate's)
         before = photo.date
         photo.system = info
         if photo.confirmed and photo.date != before:
