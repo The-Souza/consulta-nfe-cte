@@ -3,7 +3,7 @@
 It only changes the photos in memory: moving files (discarding) is up to the caller.
 """
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
@@ -78,19 +78,25 @@ def reloaded(
     A copy reconcile could not hash (file locked by an antivirus or a sync client) comes back unconfirmed: the
     photo on screen loses its confirmation too, keeping what was typed. Only a photo confirmed when the copies
     were made (`confirmed_before`) can tell that apart from a confirmation given during the read, which stays.
+
+    `on_screen` includes the discarded photos: one discarded during the read stays discarded whatever the read
+    found for it (#68), and is kept even once its file left the folder, so a late read of it is ignored too.
     """
     known = list(known)
     current = {photo.name: photo for photo in on_screen}
-    photos = []
+    discarded = [photo for photo in current.values() if photo.discarded]
+    photos = list(discarded)
     for photo in known:
         kept = current.get(photo.name)
+        if kept is not None and kept.discarded:
+            continue
         unchanged = kept is not None and kept.file_hash != "" and kept.file_hash == photo.file_hash
         if unchanged and photo.name in confirmed_before and not photo.confirmed:
             kept.confirmed = False
         photos.append(kept if unchanged else photo)
     known_names = {photo.name for photo in known}
     being_read = set(listed) - known_names
-    photos += [photo for name, photo in current.items() if name in being_read]
+    photos += [photo for name, photo in current.items() if name in being_read and not photo.discarded]
     return photos
 
 
@@ -129,6 +135,10 @@ class Batch:
 
     def photo(self, name: str) -> Photo:
         return self._photos[name]
+
+    def all_photos(self) -> list[Photo]:
+        """Every photo, the discarded ones too, in name order."""
+        return list(self._photos.values())
 
     def visible(self) -> list[Photo]:
         """The photos still in the review, in name order."""
@@ -206,18 +216,21 @@ class Batch:
                 confirmed += 1
         return confirmed
 
-    def next_pending(self, after: str | None) -> str | None:
+    def next_pending(self, after: str | None, shown: Sequence[str] = ()) -> str | None:
         """The next photo that is not ready, after `after` and wrapping around; `after` itself comes last.
 
-        `after` may already be discarded (the user discarded the current photo): its place in the name order
+        The list on screen (`shown`, the filter) is searched first (R16), then the whole review. `after` may have
+        left the filter (just confirmed) or be discarded (the user discarded it): its place in the name order
         still counts, so the review goes on from there and not from the top.
         """
         statuses = self._statuses()
-        names = list(self._photos)
-        start = names.index(after) + 1 if after in self._photos else 0
-        for name in names[start:] + names[:start]:
-            if name in statuses and statuses[name] is not Status.READY:
-                return name
+        order = {name: index for index, name in enumerate(self._photos)}
+        place = order.get(after, -1)
+        for names in (list(shown), list(self._photos)):
+            rotated = [n for n in names if order.get(n, -1) > place] + [n for n in names if order.get(n, -1) <= place]
+            for name in rotated:
+                if name in statuses and statuses[name] is not Status.READY:
+                    return name
         return None
 
     def discard(self, name: str) -> None:

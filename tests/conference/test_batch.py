@@ -34,6 +34,12 @@ class TestOrderAndAdd:
         assert len(b) == 1 and b.photo("a.jpg").nfe == 2
 
 
+def test_all_photos_includes_the_discarded_ones():
+    """What a reload must know about (#68); visible() leaves them out."""
+    b = batch(p("a.jpg"), p("b.jpg", discarded=True))
+    assert [x.name for x in b.all_photos()] == ["a.jpg", "b.jpg"]
+
+
 class TestDrop:
     def test_drops_the_given_photos_and_keeps_the_rest_in_order(self):
         """A cancelled reload: photos whose file changed and were never read again leave the list (#67)."""
@@ -84,6 +90,17 @@ class TestReloaded:
         copy = p("a.jpg", nfe=1, typed=D14, confirmed=False)
         reloaded([on_screen], known=[copy], listed=["a.jpg"], confirmed_before=set())
         assert on_screen.confirmed
+
+    def test_a_photo_discarded_during_the_read_stays_discarded(self):
+        """#68: the copy made before the discard must not bring it back."""
+        on_screen = p("a.jpg", nfe=1, discarded=True)
+        photos = reloaded([on_screen], known=[p("a.jpg", nfe=1)], listed=["a.jpg"])
+        assert photos[0] is on_screen and photos[0].discarded
+
+    def test_a_discarded_photo_gone_from_the_folder_is_kept_discarded(self):
+        """Its file went to descartadas/: kept as discarded, so a late read of it is ignored, not added back."""
+        on_screen = p("a.jpg", nfe=1, discarded=True)
+        assert reloaded([on_screen], known=[], listed=[]) == [on_screen]
 
     def test_known_can_be_any_iterable(self):
         on_screen = p("a.jpg", nfe=1)
@@ -295,6 +312,27 @@ class TestNextPending:
         assert b.next_pending("d.jpg") is None
         b.photo("d.jpg").set_typed_date(D15)
         assert b.next_pending("d.jpg") == "d.jpg"
+
+    def test_follows_the_filtered_list_first(self):
+        """R16: the next one in the list on screen. With "A conferir", a photo with no date comes after."""
+        b = batch(p("a.jpg", 1, D14), p("b.jpg", 2), p("c.jpg", 3, D14), p("d.jpg", 4, D14))
+        assert b.next_pending("a.jpg", shown=["a.jpg", "c.jpg", "d.jpg"]) == "c.jpg"
+
+    def test_a_photo_that_left_the_filter_goes_on_from_its_place(self):
+        """Confirmed, it left "A conferir": the next one is the one after it in the filter, not the first."""
+        b = batch(p("a.jpg", 1, D14), p("b.jpg", 2, D14), p("c.jpg", 3, D14))
+        b.confirm("b.jpg")
+        assert b.next_pending("b.jpg", shown=["a.jpg", "c.jpg"]) == "c.jpg"
+
+    def test_the_filtered_list_wraps_around(self):
+        b = batch(p("a.jpg", 1, D14), p("b.jpg", 2), p("c.jpg", 3, D14))
+        assert b.next_pending("c.jpg", shown=["a.jpg", "c.jpg"]) == "a.jpg"
+
+    def test_with_none_left_in_the_filter_the_whole_list_is_searched(self):
+        b = batch(p("a.jpg", 1, D14), p("b.jpg", 2), p("c.jpg", 3, D14))
+        b.confirm("a.jpg")
+        b.confirm("c.jpg")
+        assert b.next_pending("c.jpg", shown=["a.jpg", "c.jpg"]) == "b.jpg"
 
 
 class TestResolveDuplicates:
