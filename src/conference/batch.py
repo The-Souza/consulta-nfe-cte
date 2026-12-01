@@ -122,6 +122,23 @@ class DuplicateUnresolved(Exception):
 
 
 @dataclass(frozen=True)
+class DateResult:
+    """What "aplicar data" did (#51): photos whose date changed, and those skipped for their system date."""
+
+    changed: int
+    locked: int
+
+
+@dataclass(frozen=True)
+class ConfirmResult:
+    """What "Marcar conferidas" did (#51): photos confirmed, and those left out (already ready ones are not)."""
+
+    confirmed: int
+    incomplete: int  # missing the invoice number or the date
+    duplicates: int  # compared first
+
+
+@dataclass(frozen=True)
 class Summary:
     ready: int
     ready_dates: list[date]
@@ -199,16 +216,19 @@ class Batch:
         """The dates already used in the review, oldest first: the 1–9 shortcuts use the first nine."""
         return sorted({photo.date for photo in self.visible() if photo.date is not None})
 
-    def apply_date(self, names: Iterable[str], value: date) -> int:
-        """Types `value` on the given photos, skipping those with a system date. Returns how many changed."""
-        changed = 0
+    def apply_date(self, names: Iterable[str], value: date) -> DateResult:
+        """Types `value` on the given photos, skipping those with a system date (R8)."""
+        changed = locked = 0
         for name in names:
             photo = self._photos[name]
-            if photo.discarded or photo.date_locked or photo.typed_date == value:
+            if photo.discarded or photo.typed_date == value and not photo.date_locked:
+                continue
+            if photo.date_locked:
+                locked += 1
                 continue
             photo.set_typed_date(value)
             changed += 1
-        return changed
+        return DateResult(changed, locked)
 
     def confirm(self, name: str) -> None:
         photo = self._photos[name]
@@ -220,16 +240,21 @@ class Batch:
             raise MissingField("date")
         photo.confirmed = True
 
-    def confirm_many(self, names: Iterable[str]) -> int:
+    def confirm_many(self, names: Iterable[str]) -> ConfirmResult:
         """Confirms the photos that have an invoice number and a date and are not duplicates: which photo of
-        a duplicate stays is decided when comparing them. Returns how many changed (ready ones do not count)."""
+        a duplicate stays is decided when comparing them. Ready ones are neither confirmed again nor counted."""
         statuses = self._statuses()
-        confirmed = 0
+        confirmed = incomplete = duplicates = 0
         for name in names:
-            if statuses.get(name) is Status.TO_CHECK:
+            status = statuses.get(name)
+            if status is Status.TO_CHECK:
                 self._photos[name].confirmed = True
                 confirmed += 1
-        return confirmed
+            elif status in (Status.UNREAD, Status.NO_DATE):
+                incomplete += 1
+            elif status is Status.DUPLICATE:
+                duplicates += 1
+        return ConfirmResult(confirmed, incomplete, duplicates)
 
     def next_pending(self, after: str | None, shown: Sequence[str] = ()) -> str | None:
         """The next photo that is not ready, after `after` and wrapping around; `after` itself comes last.
