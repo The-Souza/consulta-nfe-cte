@@ -741,7 +741,7 @@ class ConferenceView(ctk.CTkFrame):
     def _check_first(self, name: str) -> None:
         """The photo on screen goes first, also to ask again an "indisponível" (R14)."""
         photo = self._batch.photo(name)
-        if self._portal is not None and to_check([photo]):
+        if self._portal is not None and to_check([photo], retry=True):
             self._portal.prioritize(photo.nfe)
 
     def _on_answer(self, nfe: int, info) -> None:
@@ -753,8 +753,12 @@ class ConferenceView(ctk.CTkFrame):
         if not changed:
             return
         self._schedule_save()
-        self._render()
+        # The list at most every 250 ms, as while photos load: answers come every 0.3 s and the whole list is
+        # redrawn each time. The open photo is updated at once.
+        if self._render_job is None:
+            self._render_job = self.after(_RENDER_INTERVAL_MS, self._render)
         if self._current in changed:
+            self._show_header()
             self._show_fields(values=True)  # a portal date locks the field and replaces what was typed in it
 
     def _on_session_lost(self) -> None:
