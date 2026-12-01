@@ -14,7 +14,14 @@ from conference import progress
 from conference.batch import Batch, Chip, DuplicateUnresolved, MissingField, neighbors, reloaded, step_from
 from conference.folders import WorkFolder, snapshot
 from conference.dates import DateError, full, parse_date
-from conference.labels import chip_tone, fields_of, panel_title, position_label
+from conference.labels import (
+    chip_tone,
+    confirm_result_message,
+    date_result_message,
+    fields_of,
+    panel_title,
+    position_label,
+)
 from conference.lookup import apply_answer, system_notice, to_check
 from conference.names import shorten_middle
 from conference.nfe import NfeError, parse_nfe
@@ -639,7 +646,8 @@ class ConferenceView(ctk.CTkFrame):
         if not self._checked:
             self.batch_bar.pack_forget()
             return
-        self.batch_bar.update_selection(len(self._checked), self._batch.batch_dates())
+        hidden = len(self._checked - set(self._shown()))  # the actions apply to them too (#51)
+        self.batch_bar.update_selection(len(self._checked), self._batch.batch_dates(), hidden)
         if not self.batch_bar.winfo_manager():
             self.batch_bar.pack(fill="x", padx=theme.SPACE_MD, pady=(0, 10), before=self.list)
 
@@ -648,12 +656,12 @@ class ConferenceView(ctk.CTkFrame):
         # The bar takes no focus: a number typed in the open photo is applied first, or the redraw drops it. Only
         # when the open photo is among the checked ones (otherwise its fields are not redrawn), and not a date
         # being typed: the batch date replaces it, as with the date buttons of the panel.
-        if self._current in self._checked and not self.panel.fields.commit_pending(only=("nfe",)):
+        open_checked = self._current in self._checked
+        if open_checked and not self.panel.fields.commit_pending(only=("nfe",)):
             return
-        if self._batch.apply_date(self._checked, value):
-            self._schedule_save()
-        self._render()
-        if self._current in self._checked:
+        result = self._batch.apply_date(self._checked, value)
+        self._batch_done(result.changed, date_result_message(result, value))
+        if open_checked:
             self._show_fields(values=True, force=("date",))  # the batch date replaces what was being typed
 
     def _confirm_checked(self) -> None:
@@ -661,8 +669,17 @@ class ConferenceView(ctk.CTkFrame):
         # As for the batch dates: what is typed in the open photo counts before deciding what can be confirmed.
         if self._current in self._checked and not self.panel.fields.commit_pending():
             return
-        if self._batch.confirm_many(self._checked):
+        result = self._batch.confirm_many(self._checked)
+        self._batch_done(result.confirmed, confirm_result_message(result))
+
+    def _batch_done(self, changed: int, message: str) -> None:
+        """Says what a batch action did and what it left out (#51). When something changed the selection is
+        cleared, so the next action does not take photos the user forgot were checked; when nothing did, it
+        stays, to fix what was left out."""
+        if changed:
             self._schedule_save()
+            self._checked.clear()
+        self.banner.show(Tone.OK if changed else Tone.WARNING, message)
         self._render()
 
     # ------------------------------------------------------------------

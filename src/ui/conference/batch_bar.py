@@ -56,8 +56,9 @@ class BatchBar(ctk.CTkFrame):
             text_color=_TEXT, font=theme.font(theme.FONT_SIZE_SM, mono=mono), command=command,
         )
 
-    def update_selection(self, count: int, dates: list[date]) -> None:
-        self._label.configure(text=selection_label(count))
+    def update_selection(self, count: int, dates: list[date], hidden: int = 0) -> None:
+        """`hidden`: how many checked photos the filter hides; the actions apply to them too (#51)."""
+        self._label.configure(text=selection_label(count, hidden))
         dates = dates[:_MAX_DATES]
         if dates == self._dates:
             return  # rebuilding the buttons on every click would flicker
