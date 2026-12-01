@@ -666,7 +666,8 @@ class ConferenceView(ctk.CTkFrame):
         if open_checked and not self.panel.fields.commit_pending(only=("nfe",)):
             return
         result = self._batch.apply_date(self._checked, value)
-        self._batch_done(result.changed_names, result.locked > 0, date_result_message(result, value))
+        # The selection stays: "Marcar conferidas" on the same photos is the usual next step
+        self._batch_done(result.changed, (), result.locked > 0, date_result_message(result, value))
         if open_checked:
             self._show_fields(values=True, force=("date",))  # the batch date replaces what was being typed
 
@@ -677,19 +678,20 @@ class ConferenceView(ctk.CTkFrame):
             return
         result = self._batch.confirm_many(self._checked)
         skipped = result.incomplete + result.duplicates > 0
-        self._batch_done(result.changed_names, skipped, confirm_result_message(result))
+        # The confirmed photos are done: they leave the selection, and those left out stay checked to fix them
+        self._batch_done(result.confirmed, result.changed_names, skipped, confirm_result_message(result))
 
-    def _batch_done(self, changed: tuple[str, ...], skipped: bool, message: str) -> None:
-        """Says what a batch action did and what it left out (#51). The photos that changed leave the selection,
-        so the next action does not take them again; those left out stay checked, to fix them (#78).
+    def _batch_done(self, changed: int, done: tuple[str, ...], skipped: bool, message: str) -> None:
+        """Says what a batch action did and what it left out (#51); the `done` photos leave the selection (#78).
 
-        An error that still holds (the session expired, the progress could not be saved) is not covered: the
-        message is not shown then. Otherwise it goes away at the next action (_hide_result)."""
+        A notice that still holds (the session expired, the progress could not be saved, no OCR) is not covered:
+        the message is not shown then. Otherwise it goes away at the next action (_hide_result)."""
         if changed:
             self._schedule_save()
-            self._checked.difference_update(changed)
-        if not (self.banner.visible and self.banner.text in (_SESSION_LOST, _SAVE_FAILED)):
-            tone = Tone.OK if changed else Tone.WARNING if skipped else Tone.INFO  # nothing to fix: just said
+            self._checked.difference_update(done)
+        if not (self.banner.visible and self.banner.text in (_SESSION_LOST, _SAVE_FAILED, _OCR_MISSING)):
+            # Left-out photos are the part to act on: a warning even when others changed
+            tone = Tone.WARNING if skipped else Tone.OK if changed else Tone.INFO
             self.banner.show(tone, message)
             self._result_notice = message
         self._render()
