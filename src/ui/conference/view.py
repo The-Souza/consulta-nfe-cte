@@ -591,6 +591,9 @@ class ConferenceView(ctk.CTkFrame):
 
     def _confirm_checked(self) -> None:
         """Only the photos with an invoice number and a date are confirmed (R8)."""
+        # As for the batch dates: what is typed in the open photo counts before deciding what can be confirmed.
+        if self._current is not None and not self.panel.fields.commit_pending():
+            return
         if self._batch.confirm_many(self._checked):
             self._schedule_save()
         self._render()

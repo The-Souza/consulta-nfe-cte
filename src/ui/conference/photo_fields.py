@@ -24,7 +24,7 @@ def _tone_color(tone: Tone) -> str:
 
 class _Input(ctk.CTkFrame):
     """A label over an entry that applies a mask while typing and hands the text over on Enter or when the focus
-    leaves it, with the origin of the value under it. The design puts the origin beside the label, but the panel
+    moves to another widget of the window, with the origin of the value under it. The design puts the origin beside the label, but the panel
     beside the list has no room for "do sistema, não é alterada" there."""
 
     def __init__(self, parent, title: str, placeholder: str, apply_mask: Callable[[str], str],
@@ -44,9 +44,29 @@ class _Input(ctk.CTkFrame):
         self.entry.pack(fill="x", pady=(6, 0))
         self.origin = ctk.CTkLabel(self, text="", anchor="w", height=18, font=theme.font(theme.FONT_SIZE_XS))
         self.origin.pack(fill="x", pady=(2, 0))
+        self._leave_job: str | None = None
         self.entry.bind("<KeyRelease>", lambda _event: self._apply_mask())
         self.entry.bind("<Return>", lambda _event: self.commit())
-        self.entry.bind("<FocusOut>", lambda _event: self.commit())
+        self.entry.bind("<FocusOut>", lambda _event: self._on_focus_out())
+
+    def _on_focus_out(self) -> None:
+        # Where the focus went is known only once Tk has moved it.
+        if self._leave_job is None:
+            self._leave_job = self.after_idle(self._left)
+
+    def _left(self) -> None:
+        self._leave_job = None
+        if self._focused() is None:
+            # The window lost the focus (the user went to check the number in WhatsApp): a half-typed value is
+            # not applied. It is when they come back and leave the field, or by commit_pending.
+            return
+        self.commit()
+
+    def _focused(self):
+        try:
+            return self.focus_get()
+        except KeyError:  # a widget Tcl made that tkinter does not know, as inside a native dialog
+            return None
 
     def _apply_mask(self) -> None:
         text = self.entry.get()
@@ -59,7 +79,7 @@ class _Input(ctk.CTkFrame):
         self.entry.delete(0, "end")
         if text:
             self.entry.insert(0, text)
-        elif self.focus_get() is not self.entry._entry:
+        elif self._focused() is not self.entry._entry:
             # CTkEntry starts out as focused, so an emptied field shows its placeholder only after it has had and
             # lost the focus once: show it now.
             self.entry._activate_placeholder()
@@ -81,6 +101,12 @@ class _Input(ctk.CTkFrame):
     def set_origin(self, text: str, color: str, border: str) -> None:
         self.origin.configure(text=text, text_color=color)
         self.entry.configure(border_color=border)
+
+    def destroy(self) -> None:
+        if self._leave_job is not None:
+            self.after_cancel(self._leave_job)
+            self._leave_job = None
+        super().destroy()
 
 
 class PhotoFields(ctk.CTkFrame):
