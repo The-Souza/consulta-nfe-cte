@@ -12,8 +12,9 @@ class NfeError(ValueError):
 
 
 def nfe_mask(text: str) -> str:
-    """Only the digits, at most nine, on every keystroke."""
-    return "".join(char for char in text if char in _DIGITS)[:_MAX_DIGITS]
+    """Only the digits, on every keystroke. Not cut at nine: a pasted access key must be refused by parse_nfe,
+    not turned into its first nine digits, another invoice's number."""
+    return "".join(char for char in text if char in _DIGITS)
 
 
 def parse_nfe(text: str) -> int | None:

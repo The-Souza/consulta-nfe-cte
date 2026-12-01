@@ -4,19 +4,25 @@ from conference.nfe import NfeError, nfe_mask, parse_nfe
 
 
 class TestMask:
-    """The field takes only digits, at most nine, as the number printed on the stub (R11)."""
+    """The field takes only digits (R11). It does not cut them at nine: a pasted 44-digit access key would turn
+    into another invoice's number without a word; parse_nfe refuses it instead."""
 
     @pytest.mark.parametrize(("typed", "shown"), [
         ("4396825", "4396825"),
         ("43a96 825", "4396825"),
         ("4.396.825", "4396825"),
-        ("1234567890", "123456789"),
+        ("1234567890", "1234567890"),
         ("", ""),
         ("4396825²", "4396825"),  # AltGr+2 on the ABNT2 keyboard: a digit to Python, not a number
         ("٤٣", ""),
     ])
-    def test_keeps_up_to_nine_digits(self, typed, shown):
+    def test_keeps_only_the_digits(self, typed, shown):
         assert nfe_mask(typed) == shown
+
+    def test_a_pasted_access_key_is_refused_not_cut(self):
+        key = "35261147508411000000550010043968251000000000"
+        with pytest.raises(NfeError):
+            parse_nfe(nfe_mask(key))
 
 
 class TestParse:
