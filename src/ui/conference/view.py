@@ -176,6 +176,10 @@ class ConferenceView(ctk.CTkFrame):
     def _pick_folder(self) -> None:
         if self._loading:
             return
+        # What is typed belongs to the previous folder's photo: applied before switching, and a refused value
+        # keeps the folder open with its message, as when opening another photo.
+        if self._current is not None and not self.panel.fields.commit_pending():
+            return
         current = self._work.root if self._work else None
         picked = filedialog.askdirectory(
             parent=self, title="Selecionar a pasta dos canhotos",
@@ -192,8 +196,6 @@ class ConferenceView(ctk.CTkFrame):
             else:
                 self.banner.show(Tone.WARNING, problem)
             return
-        if self._current is not None:
-            self.panel.fields.commit_pending()  # what is typed belongs to the previous folder's photo
         self._save()  # what was reviewed in the previous folder
         if self._dirty:
             # It could not be saved: switching now would lose it. The user tries again in a moment.
@@ -485,6 +487,11 @@ class ConferenceView(ctk.CTkFrame):
         except NfeError as error:
             self.panel.fields.show_error("nfe", str(error))
             return False
+        if nfe is None:
+            # An emptied field does not clear the number: that would also drop the portal's date lock (R14). A
+            # wrong number is cleared through "O número desta está errado" (R19).
+            self.panel.fields.restore("nfe")
+            return True
         if nfe == photo.nfe:  # the focus only passed by: nothing to redraw
             self.panel.fields.clear_error("nfe")
             return True
@@ -514,8 +521,9 @@ class ConferenceView(ctk.CTkFrame):
 
     def _pick_date(self, value: date) -> None:
         """A date already used in the review (R13); a system date is never changed (R14)."""
-        # The button takes no focus: a number typed but not applied would be overwritten by the redraw.
-        if not self.panel.fields.commit_pending():
+        # The button takes no focus: a number typed but not applied would be overwritten by the redraw. A date
+        # being typed is not applied: the picked one replaces it.
+        if not self.panel.fields.commit_pending(only=("nfe",)):
             return
         photo = self._editing()
         if photo is None or photo.date_locked:
@@ -583,8 +591,9 @@ class ConferenceView(ctk.CTkFrame):
 
     def _apply_date(self, value) -> None:
         """Skips the photos with a system date (R8): the portal's date always wins."""
-        # The bar takes no focus: what is typed in the open photo is applied first, or the redraw drops it.
-        if self._current is not None and not self.panel.fields.commit_pending():
+        # The bar takes no focus: what is typed in the open photo is applied first, or the redraw drops it. Only
+        # when the open photo is among the checked ones: otherwise its fields are not redrawn.
+        if self._current in self._checked and not self.panel.fields.commit_pending():
             return
         if self._batch.apply_date(self._checked, value):
             self._schedule_save()
@@ -595,7 +604,7 @@ class ConferenceView(ctk.CTkFrame):
     def _confirm_checked(self) -> None:
         """Only the photos with an invoice number and a date are confirmed (R8)."""
         # As for the batch dates: what is typed in the open photo counts before deciding what can be confirmed.
-        if self._current is not None and not self.panel.fields.commit_pending():
+        if self._current in self._checked and not self.panel.fields.commit_pending():
             return
         if self._batch.confirm_many(self._checked):
             self._schedule_save()

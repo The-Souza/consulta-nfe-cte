@@ -45,6 +45,7 @@ class _Input(ctk.CTkFrame):
         self.origin = ctk.CTkLabel(self, text="", anchor="w", height=18, font=theme.font(theme.FONT_SIZE_XS))
         self.origin.pack(fill="x", pady=(2, 0))
         self._leave_job: str | None = None
+        self._drawn = ""  # the text last drawn from the photo: only a different one is applied
         self.entry.bind("<KeyRelease>", lambda _event: self._apply_mask())
         self.entry.bind("<Return>", lambda _event: self.commit())
         self.entry.bind("<FocusOut>", lambda _event: self._on_focus_out())
@@ -85,17 +86,34 @@ class _Input(ctk.CTkFrame):
             self.entry._activate_placeholder()
 
     def pending(self) -> str | None:
-        """The text to apply, or None when the field is locked."""
-        return self.entry.get() if str(self.entry.cget("state")) == "normal" else None
+        """The text the user typed, or None when the field is locked or still shows what was drawn. A value
+        nobody edited is never applied: after a photo is read again, its old text must not overwrite the new
+        reading."""
+        if str(self.entry.cget("state")) != "normal":
+            return None
+        text = self.entry.get()
+        return None if text == self._drawn else text
+
+    def restore(self) -> None:
+        """Puts back what was drawn, dropping what was typed."""
+        self._replace(self._drawn)
 
     def commit(self, text: str | None = None) -> bool:
-        """Hands the text over; False when it was refused (the view shows why)."""
+        """Hands the text over; False when it was refused (the view shows why). Back to what was drawn, there is
+        nothing to apply, and a message left from a refused value goes away."""
         text = self.pending() if text is None else text
-        return True if text is None else self._on_commit(text)
+        if text is None:
+            self.on_unchanged()
+            return True
+        return self._on_commit(text)
+
+    def on_unchanged(self) -> None:
+        """Set by the fields: clears the message of this field."""
 
     def set_value(self, text: str, locked: bool) -> None:
         self.entry.configure(state="normal")  # a readonly CTkEntry keeps its placeholder over the new text
         self._replace(text)
+        self._drawn = text
         self.entry.configure(state="readonly" if locked else "normal")
 
     def set_origin(self, text: str, color: str, border: str) -> None:
@@ -127,6 +145,8 @@ class PhotoFields(ctk.CTkFrame):
         self._nfe.grid(row=0, column=0, sticky="ew", padx=(0, 6))
         self._date = _Input(row, "Data de entrega", "DD/MM/AAAA", date_mask, on_date)
         self._date.grid(row=0, column=1, sticky="ew", padx=(6, 0))
+        self._nfe.on_unchanged = lambda: self.clear_error("nfe")
+        self._date.on_unchanged = lambda: self.clear_error("date")
         self._dates = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT, height=28)
         self._dates.pack(fill="x", pady=(6, 0))
         self._dates.bind("<Configure>", lambda _event: self._schedule_flow())
@@ -221,11 +241,11 @@ class PhotoFields(ctk.CTkFrame):
         self._draw_dates(())
         self._hint.pack_forget()
 
-    def commit_pending(self) -> bool:
+    def commit_pending(self, only: tuple[Field, ...] = ("nfe", "date")) -> bool:
         """Applies what is typed in the fields, before anything redraws them (another photo, a date button).
         Both are read first: applying one redraws the fields, which would overwrite the other. False when a
         value was refused: its message stays and the cursor goes to that field, so it is not lost unseen."""
-        typed = {"nfe": self._nfe.pending(), "date": self._date.pending()}
+        typed = {field: self._input(field).pending() for field in only}
         refused = {}
         for field, text in typed.items():
             if not self._input(field).commit(text):
@@ -241,6 +261,10 @@ class PhotoFields(ctk.CTkFrame):
 
     def _input(self, field: Field) -> "_Input":
         return self._nfe if field == "nfe" else self._date
+
+    def restore(self, field: Field) -> None:
+        self._input(field).restore()
+        self.clear_error(field)
 
     def clear_error(self, field: Field) -> None:
         if self._errors.pop(field, None) is not None:
