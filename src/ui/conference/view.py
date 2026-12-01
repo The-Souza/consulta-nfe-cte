@@ -22,6 +22,7 @@ from ui.conference.batch_bar import BatchBar
 from ui.conference.bottom_bar import BottomBar
 from ui.conference.empty_state import EmptyState
 from ui.conference.photo_list import PhotoList
+from ui.conference.photo_fields import Field
 from ui.conference.photo_panel import PhotoPanel
 from ui.conference.steps import Steps
 from ui.icons import get_icon
@@ -434,10 +435,12 @@ class ConferenceView(ctk.CTkFrame):
         applied = self._current is None or self.panel.fields.commit_pending()
         if not applied and name != self._current:
             return  # a refused value keeps the photo open with its message, instead of being lost unseen
+        another = name != self._current
         self._current = name
         self.list.set_current(name)
         self._show_header()
-        self._show_fields(values=applied)  # a refused value of this photo stays in its field
+        # Another photo: both fields show it. The same one again: a refused value of it stays in its field.
+        self._show_fields(values=applied or another, force=("nfe", "date") if another else ())
         self._load_images(name)
 
     def _refresh_open_photo(self) -> None:
@@ -445,7 +448,7 @@ class ConferenceView(ctk.CTkFrame):
         the user did not choose to leave it and may be halfway through a number: what they typed stays in the
         field, and a field they did not touch shows the new reading."""
         self._show_header()
-        self._show_fields(values=not self.panel.fields.has_typed())
+        self._show_fields(values=True)  # each field with nothing typed shows the new reading; the others keep it
         self._load_images(self._current)
 
     def _load_images(self, name: str) -> None:
@@ -472,11 +475,12 @@ class ConferenceView(ctk.CTkFrame):
     # FIELDS
     # ------------------------------------------------------------------
 
-    def _show_fields(self, values: bool) -> None:
-        """The fields of the open photo; `values` rewrites the entries (another photo, or a value applied)."""
+    def _show_fields(self, values: bool, force: tuple[Field, ...] = ()) -> None:
+        """The fields of the open photo. `values` rewrites the entries that hold nothing typed (and the field just
+        applied); `force` rewrites those fields whatever they hold."""
         photo = self._batch.photo(self._current)
         status = self._batch.status(photo.name)
-        self.panel.fields.show(fields_of(photo, status, self._batch.batch_dates()), values)
+        self.panel.fields.show(fields_of(photo, status, self._batch.batch_dates()), values, force)
 
     def _editing(self) -> Photo | None:
         """The open photo while the fields can change it: not after leaving the screen, when a FocusOut can
@@ -544,12 +548,12 @@ class ConferenceView(ctk.CTkFrame):
         if photo is None or photo.date_locked:
             return
         photo.set_typed_date(value)
-        self._field_applied()
+        self._field_applied(force=("date",))  # the picked date replaces what was being typed
 
-    def _field_applied(self) -> None:
+    def _field_applied(self, force: tuple[Field, ...] = ()) -> None:
         self._schedule_save()
         self._render()
-        self._show_fields(values=True)
+        self._show_fields(values=True, force=force)
 
     def _on_images(self, name: str, prepared: Prepared) -> None:
         if self._destroyed or self._work is None:
@@ -615,7 +619,7 @@ class ConferenceView(ctk.CTkFrame):
             self._schedule_save()
         self._render()
         if self._current in self._checked:
-            self._show_fields(values=True)
+            self._show_fields(values=True, force=("date",))  # the batch date replaces what was being typed
 
     def _confirm_checked(self) -> None:
         """Only the photos with an invoice number and a date are confirmed (R8)."""

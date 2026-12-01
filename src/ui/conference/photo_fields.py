@@ -164,9 +164,12 @@ class PhotoFields(ctk.CTkFrame):
         row = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
         row.pack(fill="x")
         row.grid_columnconfigure((0, 1), weight=1, uniform="field")
-        self._nfe = _Input(row, "NF-e", "Digite a NF-e", nfe_mask, on_nfe, refuses_key=refuses_key)
+        self._committing: Field | None = None  # the field whose value is being applied
+        self._nfe = _Input(row, "NF-e", "Digite a NF-e", nfe_mask, lambda text: self._commit("nfe", on_nfe, text),
+                           refuses_key=refuses_key)
         self._nfe.grid(row=0, column=0, sticky="ew", padx=(0, 6))
-        self._date = _Input(row, "Data de entrega", "DD/MM/AAAA", date_mask, on_date)
+        self._date = _Input(row, "Data de entrega", "DD/MM/AAAA", date_mask,
+                            lambda text: self._commit("date", on_date, text))
         self._date.grid(row=0, column=1, sticky="ew", padx=(6, 0))
         self._nfe.on_unchanged = lambda: self.clear_error("nfe")
         self._date.on_unchanged = lambda: self.clear_error("date")
@@ -185,13 +188,26 @@ class PhotoFields(ctk.CTkFrame):
 
     # ------------------------------------------------------------------
 
-    def show(self, fields: Fields, values: bool) -> None:
-        """Draws the fields of the open photo. The entries are rewritten only with `values` (another photo, or
-        a value just applied), so a redraw of the list never overwrites what is being typed."""
+    def _commit(self, field: Field, on_commit: Callable[[str], bool], text: str) -> bool:
+        self._committing = field
+        try:
+            return on_commit(text)
+        finally:
+            self._committing = None
+
+    def show(self, fields: Fields, values: bool, force: tuple[Field, ...] = ()) -> None:
+        """Draws the fields of the open photo. With `values`, the entries are rewritten from the photo one by one:
+        the field just applied, those with nothing typed, and those in `force` (another photo, a date button). A
+        field holding typed text, or a refused value with its message, keeps it: applying one field must not wipe
+        the other. A redraw of the list (`values` False) never touches them."""
         if values:
-            self._errors.clear()
-            self._nfe.set_value(fields.nfe, locked=False)
-            self._date.set_value(fields.date, locked=fields.date_locked)
+            texts = {"nfe": fields.nfe, "date": fields.date}
+            for field, text in texts.items():
+                # A date the portal now has is locked whatever was typed in it (R14)
+                rewrite = field in force or field == self._committing or (field == "date" and fields.date_locked)
+                if rewrite or self._input(field).pending() is None:
+                    self._errors.pop(field, None)
+                    self._input(field).set_value(text, locked=field == "date" and fields.date_locked)
         self._fields = fields
         self._draw_origins()
         self._draw_dates(fields.batch_dates)
@@ -287,10 +303,6 @@ class PhotoFields(ctk.CTkFrame):
 
     def _input(self, field: Field) -> "_Input":
         return self._nfe if field == "nfe" else self._date
-
-    def has_typed(self) -> bool:
-        """Something typed and not applied yet, in either field."""
-        return any(self._input(field).pending() is not None for field in ("nfe", "date"))
 
     def restore(self, field: Field) -> None:
         self._input(field).restore()
