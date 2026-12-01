@@ -74,6 +74,10 @@ class PhotoPanel(ctk.CTkFrame):
             command=on_discard,
         )
         self._discard.pack(side="right", padx=(0, 10))
+        ctk.CTkLabel(
+            row, text="↑ ↓ navegar  ·  1–9 data  ·  Enter confirmar e ir para a próxima", anchor="w",
+            text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM),
+        ).pack(side="left")  # the keyboard of the review (R16), as in the design
 
     def _set_actions(self, enabled: bool) -> None:
         state = "normal" if enabled else "disabled"

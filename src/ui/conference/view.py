@@ -22,6 +22,7 @@ from conference.labels import (
     panel_title,
     position_label,
 )
+from conference.keys import Confirm, PickDate, Step, Undo, key_action
 from conference.lookup import apply_answer, system_notice, to_check
 from conference.names import shorten_middle
 from conference.nfe import NfeError, parse_nfe
@@ -169,6 +170,8 @@ class ConferenceView(ctk.CTkFrame):
         self._focus_bindings = {
             "<FocusIn>": self._top.bind("<FocusIn>", self._on_focus_in, add="+"),
             "<FocusOut>": self._top.bind("<FocusOut>", self._on_focus_out, add="+"),
+            # The keyboard of the review (R16); unbound with the others when the screen is left
+            "<KeyPress>": self._top.bind("<KeyPress>", self._on_key, add="+"),
         }
         self._open(local_config.work_folder())
 
@@ -478,6 +481,8 @@ class ConferenceView(ctk.CTkFrame):
             self.banner.hide()  # it spoke of the photo left behind
         if another:
             self._hide_result()
+            if self.panel.fields.focused_field() is not None:
+                self.focus_set()  # out of the fields, so 1–9 and Enter work at once on this photo (R16)
         self._current = name
         self.list.set_current(name)
         self._show_header()
@@ -769,6 +774,29 @@ class ConferenceView(ctk.CTkFrame):
     # ------------------------------------------------------------------
     # PORTAL (R14, R15)
     # ------------------------------------------------------------------
+
+    # ------------------------------------------------------------------
+    # KEYBOARD (R16)
+    # ------------------------------------------------------------------
+
+    def _on_key(self, event) -> str | None:
+        """↑/↓, 1–9 and Enter out of the fields; in a field only Enter (apply and confirm) and Esc (undo)."""
+        if self._destroyed or self._current is None:
+            return None
+        field = self.panel.fields.focused_field()
+        action = key_action(event.keysym, in_field=field is not None)
+        if isinstance(action, Step):
+            self._step(action.offset)
+        elif isinstance(action, PickDate):
+            dates = self._batch.batch_dates()[:9]
+            if action.number <= len(dates):
+                self._pick_date(dates[action.number - 1])
+        elif isinstance(action, Confirm):
+            self._confirm_current()
+        elif isinstance(action, Undo):
+            self.panel.fields.restore(field)
+            self.focus_set()  # out of the field: the shortcuts work again without the mouse
+        return "break" if action is not None else None
 
     def _check_portal(self, photos) -> None:
         """Queues the invoices still without an answer, or whose portal was unavailable."""

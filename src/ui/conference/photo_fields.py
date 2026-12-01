@@ -313,6 +313,14 @@ class PhotoFields(ctk.CTkFrame):
         if self._errors.pop(field, None) is not None:
             self._draw_origins()
 
+    def focused_field(self) -> Field | None:
+        """The field with the cursor: there the keys type instead of being shortcuts (R16)."""
+        focused = self._nfe._focused()
+        for field in ("nfe", "date"):
+            if focused is self._input(field).entry._entry:
+                return field
+        return None
+
     def focus_field(self, field: Field) -> None:
         self._input(field).entry.focus_set()
 
