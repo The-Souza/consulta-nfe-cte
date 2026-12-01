@@ -1,6 +1,6 @@
 import pytest
 
-from conference.nfe import NfeError, nfe_mask, parse_nfe
+from conference.nfe import NfeError, nfe_mask, parse_nfe, refuses_key
 
 
 class TestMask:
@@ -19,15 +19,23 @@ class TestMask:
     def test_keeps_only_the_digits(self, typed, shown):
         assert nfe_mask(typed) == shown
 
-    @pytest.mark.parametrize(("typed", "shown"), [
-        ("004396825", "4396825"),
-        ("0", ""),
-        ("00", ""),
-        ("4300", "4300"),
+    def test_a_zero_left_at_the_start_stays_in_view(self):
+        """Deleting the 4 of "4012345" to type a 5: dropping the zero there would build another number unseen."""
+        assert nfe_mask("012345") == "012345"
+
+
+class TestLeadingZero:
+    """No invoice number starts with zero: the key is refused at the start of the field (the zeros printed before
+    the number on the stub are not typed)."""
+
+    @pytest.mark.parametrize(("char", "position", "refused"), [
+        ("0", 0, True),
+        ("0", 3, False),
+        ("4", 0, False),
+        ("", 0, False),  # a key that types nothing (an arrow, Backspace)
     ])
-    def test_takes_no_leading_zero(self, typed, shown):
-        """No invoice number starts with zero: the zeros printed before it on the stub are not typed."""
-        assert nfe_mask(typed) == shown
+    def test_a_zero_at_the_start_is_refused(self, char, position, refused):
+        assert refuses_key(char, position) is refused
 
     def test_a_pasted_access_key_is_refused_not_cut(self):
         key = "35261147508411000000550010043968251000000000"
