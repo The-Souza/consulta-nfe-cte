@@ -9,6 +9,7 @@ from ui import theme
 from ui.conference.photo_fields import PhotoFields
 from ui.icons import get_icon
 from ui.widgets.image_view import ImageView
+from utils.status import Tone
 from ui.workers.images import Prepared
 
 _DATE_BOX_WIDTH = 236
@@ -42,6 +43,9 @@ class PhotoPanel(ctk.CTkFrame):
         inner = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
         inner.pack(fill="both", expand=True, padx=theme.SPACE_LG, pady=14)
         self._build_header(inner, on_previous, on_next)
+        # What the portal said about the invoice (R14), packed only when there is something to say
+        self._notice = ctk.CTkLabel(inner, text="", anchor="w", font=theme.font(theme.FONT_SIZE_SM))
+        self._shown_notice: tuple | None = None
         self._preview = ImageView(inner, bg=theme.SURFACE_2, corner_radius=theme.RADIUS_INPUT)
         self._preview.pack(fill="both", expand=True, pady=(12, 0))
         row = ctk.CTkFrame(inner, fg_color=theme.TRANSPARENT)
@@ -118,6 +122,7 @@ class PhotoPanel(ctk.CTkFrame):
         self._preview.set_text(_EMPTY)
         self._date.set_text("")
         self.fields.clear()
+        self.show_notice(None)
         self._set_actions(False)
 
     def show_photo(self, title: str, status: Status, name: str, position: str) -> None:
@@ -137,6 +142,20 @@ class PhotoPanel(ctk.CTkFrame):
             self._badge.pack(side="left", padx=(10, 0))
         self._name.configure(text=name)
         self._position.configure(text=position)
+
+    def show_notice(self, notice: tuple[str, Tone] | None) -> None:
+        """The portal's answer under the title (R14). Redrawn only when it changes: the list redraws often."""
+        if notice == self._shown_notice:
+            return
+        self._shown_notice = notice
+        if notice is None:
+            self._notice.pack_forget()
+            return
+        text, tone = notice
+        color = theme.TEXT_MUTED if tone is Tone.NEUTRAL else theme.STATUS[tone.value][0]
+        self._notice.configure(text=text, text_color=color)
+        if not self._notice.winfo_manager():
+            self._notice.pack(fill="x", pady=(8, 0), before=self._preview)
 
     def show_loading(self) -> None:
         self._preview.set_text(_LOADING)
