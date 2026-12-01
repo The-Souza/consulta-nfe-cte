@@ -3,6 +3,8 @@
 from conference.photo import MAX_NFE
 
 _MAX_DIGITS = len(str(MAX_NFE))
+# Only 0–9: str.isdigit() also takes "²" (AltGr+2 on the ABNT2 keyboard), which int() then refuses.
+_DIGITS = frozenset("0123456789")
 
 
 class NfeError(ValueError):
@@ -11,7 +13,7 @@ class NfeError(ValueError):
 
 def nfe_mask(text: str) -> str:
     """Only the digits, at most nine, on every keystroke."""
-    return "".join(char for char in text if char.isdigit())[:_MAX_DIGITS]
+    return "".join(char for char in text if char in _DIGITS)[:_MAX_DIGITS]
 
 
 def parse_nfe(text: str) -> int | None:
@@ -19,6 +21,6 @@ def parse_nfe(text: str) -> int | None:
     text = text.strip()
     if not text:
         return None
-    if not text.isdigit() or len(text) > _MAX_DIGITS or int(text) == 0:
+    if not set(text) <= _DIGITS or len(text) > _MAX_DIGITS or int(text) == 0:
         raise NfeError("NF-e inválida")
     return int(text)

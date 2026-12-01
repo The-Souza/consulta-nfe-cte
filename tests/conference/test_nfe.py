@@ -12,6 +12,8 @@ class TestMask:
         ("4.396.825", "4396825"),
         ("1234567890", "123456789"),
         ("", ""),
+        ("4396825²", "4396825"),  # AltGr+2 on the ABNT2 keyboard: a digit to Python, not a number
+        ("٤٣", ""),
     ])
     def test_keeps_up_to_nine_digits(self, typed, shown):
         assert nfe_mask(typed) == shown
@@ -28,7 +30,7 @@ class TestParse:
     def test_an_empty_field_has_no_number(self, text):
         assert parse_nfe(text) is None
 
-    @pytest.mark.parametrize("text", ["0", "000", "1234567890", "12a"])
+    @pytest.mark.parametrize("text", ["0", "000", "1234567890", "12a", "43²", "٤٣"])
     def test_zero_too_long_or_not_digits_is_refused(self, text):
         with pytest.raises(NfeError):
             parse_nfe(text)
