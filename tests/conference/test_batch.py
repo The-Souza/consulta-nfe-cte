@@ -102,6 +102,33 @@ class TestReloaded:
         on_screen = p("a.jpg", nfe=1, discarded=True)
         assert reloaded([on_screen], known=[], listed=[]) == [on_screen]
 
+    def test_another_file_under_a_discarded_name_comes_in(self):
+        """A new photo dropped with the name of a discarded one is another file: it is reviewed (#75)."""
+        on_screen = Photo("a.jpg", "old", nfe=1, discarded=True)
+        new = Photo("a.jpg", "new", nfe=2)
+        assert reloaded([on_screen], known=[new], listed=["a.jpg"]) == [new]
+
+
+class TestIgnoresRead:
+    """A read that arrives for a photo the user discarded meanwhile (#68, #75)."""
+
+    def make(self) -> Batch:
+        return batch(Photo("a.jpg", "h", nfe=1, discarded=True), Photo("b.jpg", "h2", nfe=2))
+
+    def test_the_same_file_read_again_is_ignored(self):
+        assert self.make().ignores_read(Photo("a.jpg", "h", nfe=1))
+
+    def test_a_read_that_could_not_hash_the_moved_file_is_ignored(self):
+        """The file went to descartadas/ before it was read: the read failed and has no hash."""
+        assert self.make().ignores_read(Photo("a.jpg", ""))
+
+    def test_another_file_under_the_same_name_is_not_ignored(self):
+        assert not self.make().ignores_read(Photo("a.jpg", "other", nfe=3))
+
+    @pytest.mark.parametrize("name", ["b.jpg", "new.jpg"])
+    def test_a_photo_not_discarded_is_not_ignored(self, name):
+        assert not self.make().ignores_read(Photo(name, "h2"))
+
     def test_known_can_be_any_iterable(self):
         on_screen = p("a.jpg", nfe=1)
         photos = reloaded([on_screen], known=(photo for photo in [p("a.jpg", nfe=1)]), listed=["a.jpg"])

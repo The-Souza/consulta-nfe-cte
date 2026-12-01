@@ -84,11 +84,14 @@ def reloaded(
     """
     known = list(known)
     current = {photo.name: photo for photo in on_screen}
-    discarded = [photo for photo in current.values() if photo.discarded]
-    photos = list(discarded)
+    discarded = {photo.name: photo for photo in current.values() if photo.discarded}
+    photos = []
     for photo in known:
         kept = current.get(photo.name)
         if kept is not None and kept.discarded:
+            if not _same_file(kept, photo):
+                del discarded[photo.name]  # another file under the discarded name: it is reviewed (#75)
+                photos.append(photo)
             continue
         unchanged = kept is not None and kept.file_hash != "" and kept.file_hash == photo.file_hash
         if unchanged and photo.name in confirmed_before and not photo.confirmed:
@@ -97,7 +100,13 @@ def reloaded(
     known_names = {photo.name for photo in known}
     being_read = set(listed) - known_names
     photos += [photo for name, photo in current.items() if name in being_read and not photo.discarded]
-    return photos
+    return [*discarded.values(), *photos]
+
+
+def _same_file(discarded: Photo, read: Photo) -> bool:
+    """Whether a read is of the file that was discarded: the same content, or no hash at all (the file went to
+    descartadas/ before it was read, so the read failed)."""
+    return read.file_hash in ("", discarded.file_hash)
 
 
 class MissingField(Exception):
@@ -135,6 +144,12 @@ class Batch:
 
     def photo(self, name: str) -> Photo:
         return self._photos[name]
+
+    def ignores_read(self, photo: Photo) -> bool:
+        """A read that arrives for a photo discarded meanwhile, of the same file: the screen decided, a read in the
+        background does not undo it (#68). Another file under that name is a new photo (#75)."""
+        existing = self._photos.get(photo.name)
+        return existing is not None and existing.discarded and _same_file(existing, photo)
 
     def all_photos(self) -> list[Photo]:
         """Every photo, the discarded ones too, in name order."""
