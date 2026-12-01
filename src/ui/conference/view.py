@@ -11,10 +11,11 @@ import customtkinter as ctk
 
 import local_config
 from conference import progress
-from conference.batch import Batch, Chip, neighbors, reloaded, step_from
+from conference.batch import Batch, Chip, DuplicateUnresolved, MissingField, neighbors, reloaded, step_from
 from conference.folders import WorkFolder, snapshot
 from conference.dates import DateError, full, parse_date
 from conference.labels import chip_tone, fields_of, panel_title, position_label
+from conference.names import shorten_middle
 from conference.nfe import NfeError, parse_nfe
 from conference.photo import Photo
 from ui import theme
@@ -52,6 +53,11 @@ _SWITCH_BLOCKED = (
     "Não foi possível salvar o andamento desta pasta, então a pasta não foi trocada. Tente de novo em instantes."
 )
 _COPY_FAILED = "Não foi possível copiar as fotos para a pasta."
+_DISCARD_FAILED = (
+    "Não foi possível mover a foto para descartadas. Feche o programa que está com ela aberta e tente de novo."
+)
+_DUPLICATE = "A NF-e {nfe} já está em outra foto ({other}). Provavelmente o motorista mandou duas vezes."
+_DUPLICATE_START = _DUPLICATE.split("{")[0]
 
 
 def _prepared(root: Path) -> tuple[WorkFolder | None, str | None]:
@@ -126,6 +132,7 @@ class ConferenceView(ctk.CTkFrame):
         self.panel = PhotoPanel(
             self.content, on_previous=lambda: self._step(-1), on_next=lambda: self._step(1),
             on_nfe=self._commit_nfe, on_date=self._commit_date, on_pick_date=self._pick_date,
+            on_confirm=self._confirm_current, on_discard=self._discard_current,
         )
         self.panel.pack(side="left", fill="both", expand=True, padx=(theme.SPACE_LG, 0))
         self.chips = FilterChips(
@@ -345,7 +352,8 @@ class ConferenceView(ctk.CTkFrame):
             return
         if self._replace:
             # Photos no longer in the folder are dropped (R3); what was typed during the read is kept (#47).
-            self._batch = Batch(reloaded(self._batch.visible(), photos, self._listed, self._confirmed_before))
+            # With the discarded photos: one discarded during the read stays discarded (#68)
+            self._batch = Batch(reloaded(self._batch.all_photos(), photos, self._listed, self._confirmed_before))
             self._pending = set(self._listed) - {photo.name for photo in photos}
             self._schedule_save()
         self._render()
@@ -353,8 +361,11 @@ class ConferenceView(ctk.CTkFrame):
     def _on_photo(self, photo: Photo, done: int, total: int) -> None:
         if self._destroyed:
             return
-        self._batch.add(photo)
         self._pending.discard(photo.name)
+        if self._discarded(photo.name):
+            # Discarded while it was read (#68): the screen decides, a read in the background does not undo it.
+            return
+        self._batch.add(photo)
         if self._images is not None:
             self._images.forget(photo.name)  # read just now: new or changed content, older images are stale
             if photo.name == self._current:
@@ -436,6 +447,8 @@ class ConferenceView(ctk.CTkFrame):
         if not applied and name != self._current:
             return  # a refused value keeps the photo open with its message, instead of being lost unseen
         another = name != self._current
+        if another and self.banner.visible and self.banner.text.startswith(_DUPLICATE_START):
+            self.banner.hide()  # it spoke of the photo left behind
         self._current = name
         self.list.set_current(name)
         self._show_header()
@@ -629,6 +642,70 @@ class ConferenceView(ctk.CTkFrame):
         if self._batch.confirm_many(self._checked):
             self._schedule_save()
         self._render()
+
+    # ------------------------------------------------------------------
+    # CONFIRM AND DISCARD
+    # ------------------------------------------------------------------
+
+    def _shown(self) -> list[str]:
+        return [photo.name for photo, _ in self._batch.rows(self._chip)]
+
+    def _discarded(self, name: str) -> bool:
+        try:
+            return self._batch.photo(name).discarded
+        except KeyError:
+            return False
+
+    def _confirm_current(self) -> None:
+        """"Confirmar e próxima" (R17): what is typed is applied first; a photo missing its number or date is not
+        confirmed and the cursor goes to that field; a duplicate is compared first. Then the next pending one."""
+        name = self._current
+        if name is None or not self.panel.fields.commit_pending():
+            return
+        try:
+            self._batch.confirm(name)
+        except MissingField as missing:
+            self.panel.fields.focus_field(missing.field)
+            return
+        except DuplicateUnresolved:
+            photo = self._batch.photo(name)
+            other = next(n for n in self._batch.duplicates()[photo.nfe] if n != name)
+            self.banner.show(Tone.WARNING, _DUPLICATE.format(nfe=photo.nfe, other=shorten_middle(other, 40)))
+            return
+        self._schedule_save()
+        self._render()
+        following = self._batch.next_pending(name, self._shown())
+        if following is not None and following != self._current:
+            self._open_photo(following)
+
+    def _discard_current(self) -> None:
+        """"Descartar foto" (R18): the file goes to descartadas/ (never overwriting), and what is typed in the
+        fields goes with the photo, unapplied. Then the next pending one, or the next in the list."""
+        name = self._current
+        if name is None or self._work is None:
+            return
+        try:
+            self._work.discard(name)
+        except FileNotFoundError:
+            pass  # already gone from the folder: it leaves the list all the same
+        except OSError:
+            logger.warning("Could not move %s to the discarded folder", name, exc_info=True)
+            self.banner.show(Tone.WARNING, _DISCARD_FAILED)
+            return
+        self._batch.discard(name)
+        self._checked.discard(name)
+        self._snapshot.pop(name, None)  # this change of the folder is ours: no reload for it
+        self._schedule_save()
+        shown = self._shown()
+        following = self._batch.next_pending(name, shown) or step_from(shown, self._names(), name, 1) or (
+            step_from(shown, self._names(), name, -1))
+        self._current = None  # the photo is gone: nothing typed in its fields is applied
+        if following is not None:
+            self._open_photo(following)
+        self._render()
+
+    def _names(self) -> list[str]:
+        return [photo.name for photo in self._batch.all_photos()]
 
     # ------------------------------------------------------------------
     # PROGRESS FILE

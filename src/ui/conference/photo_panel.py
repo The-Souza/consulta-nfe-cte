@@ -33,7 +33,8 @@ class PhotoPanel(ctk.CTkFrame):
 
     def __init__(self, parent, on_previous: Callable[[], None], on_next: Callable[[], None],
                  on_nfe: Callable[[str], bool], on_date: Callable[[str], bool],
-                 on_pick_date: Callable[[date], None]):
+                 on_pick_date: Callable[[date], None], on_confirm: Callable[[], None],
+                 on_discard: Callable[[], None]):
         super().__init__(
             parent, fg_color=theme.SURFACE, border_color=theme.BORDER, border_width=1, corner_radius=theme.RADIUS_CARD,
         )
@@ -48,7 +49,33 @@ class PhotoPanel(ctk.CTkFrame):
         self._build_date(row)
         self.fields = PhotoFields(row, on_nfe=on_nfe, on_date=on_date, on_pick_date=on_pick_date)
         self.fields.pack(side="left", fill="x", expand=True, anchor="n", padx=(14, 0))
+        self._build_actions(inner, on_confirm, on_discard)
         self.clear()
+
+    def _build_actions(self, parent, on_confirm: Callable[[], None], on_discard: Callable[[], None]) -> None:
+        """"Descartar foto" and "Confirmar e próxima" at the bottom right, as in the design (R17, R18)."""
+        row = ctk.CTkFrame(parent, fg_color=theme.TRANSPARENT)
+        row.pack(fill="x", pady=(12, 0))
+        self._confirm = ctk.CTkButton(
+            row, text="Confirmar e próxima", image=get_icon("check", 16, theme.TEXT_ON_PRIMARY), compound="left",
+            width=0, height=38, corner_radius=theme.RADIUS_INPUT, fg_color=theme.PRIMARY,
+            hover_color=theme.PRIMARY_HOVER, text_color=theme.TEXT_ON_PRIMARY,
+            font=theme.font(theme.FONT_SIZE_INPUT, "bold"), command=on_confirm,
+        )
+        self._confirm.pack(side="right")
+        self._discard = ctk.CTkButton(
+            row, text="Descartar foto", width=0, height=38, corner_radius=theme.RADIUS_INPUT,
+            fg_color=theme.TRANSPARENT, hover_color=theme.SURFACE_2, border_width=1,
+            border_color=theme.BORDER_INPUT, text_color=theme.TEXT, font=theme.font(theme.FONT_SIZE_INPUT),
+            command=on_discard,
+        )
+        self._discard.pack(side="right", padx=(0, 10))
+
+    def _set_actions(self, enabled: bool) -> None:
+        state = "normal" if enabled else "disabled"
+        for button in (self._confirm, self._discard):
+            if button.cget("state") != state:  # a CTk configure redraws the button: only on a change
+                button.configure(state=state)
 
     def _build_header(self, parent, on_previous, on_next) -> None:
         row = ctk.CTkFrame(parent, fg_color=theme.TRANSPARENT)
@@ -91,12 +118,14 @@ class PhotoPanel(ctk.CTkFrame):
         self._preview.set_text(_EMPTY)
         self._date.set_text("")
         self.fields.clear()
+        self._set_actions(False)
 
     def show_photo(self, title: str, status: Status, name: str, position: str) -> None:
         """The header of the open photo: kept up to date when its status changes.
 
         The list is redrawn every 250 ms while photos load, and a CTk configure redraws the whole widget: only
         what changed is touched, or the status pill flickers."""
+        self._set_actions(True)
         header = (title, status, name, position)
         if header == self._header:
             return
