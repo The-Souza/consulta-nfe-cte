@@ -7,7 +7,7 @@ import customtkinter as ctk
 from conference.dates import mask as date_mask
 from conference.dates import short
 from conference.labels import Fields
-from conference.nfe import nfe_mask
+from conference.nfe import nfe_mask, refuses_key
 from ui import theme
 from ui.icons import get_icon
 from ui.widgets.flow import flow
@@ -22,16 +22,23 @@ def _tone_color(tone: Tone) -> str:
     return theme.TEXT_MUTED if tone is Tone.NEUTRAL else theme.STATUS[tone.value][0]
 
 
+def cursor_after(mask: Callable[[str], str], text: str, position: int) -> int:
+    """Where the cursor goes once `mask` rewrote `text`: after what the mask makes of the text before it, so
+    editing in the middle of a field does not send it to the end (#74)."""
+    return len(mask(text[:position]))
+
+
 class _Input(ctk.CTkFrame):
     """A label over an entry that applies a mask while typing and hands the text over on Enter or when the focus
-    moves to another widget of the window, with the origin of the value under it. The design puts the origin beside the label, but the panel
-    beside the list has no room for "do sistema, não é alterada" there."""
+    moves to another widget of the window, with the origin of the value under it. The design puts the origin
+    beside the label, but the panel beside the list has no room for "do sistema, não é alterada" there."""
 
     def __init__(self, parent, title: str, placeholder: str, apply_mask: Callable[[str], str],
-                 on_commit: Callable[[str], bool]):
+                 on_commit: Callable[[str], bool], refuses_key: Callable[[str, int], bool] | None = None):
         super().__init__(parent, fg_color=theme.TRANSPARENT)
         self._mask = apply_mask
         self._on_commit = on_commit
+        self._refuses_key = refuses_key
         ctk.CTkLabel(
             self, text=title, text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM),
         ).pack(anchor="w")
@@ -47,6 +54,7 @@ class _Input(ctk.CTkFrame):
         self._leave_job: str | None = None
         self._gone = False  # set on destroy
         self._drawn = ""  # the text last drawn from the photo: only a different one is applied
+        self.entry.bind("<KeyPress>", self._on_key)
         self.entry.bind("<KeyRelease>", lambda _event: self._apply_mask())
         self.entry.bind("<Return>", lambda _event: self.commit())
         self.entry.bind("<FocusOut>", lambda _event: self._on_focus_out())
@@ -73,12 +81,22 @@ class _Input(ctk.CTkFrame):
         except KeyError:  # a widget Tcl made that tkinter does not know, as inside a native dialog
             return None
 
+    def _on_key(self, event) -> str | None:
+        """Refuses a key before it is typed (a zero at the start of the NF-e)."""
+        if self._refuses_key is None:
+            return None
+        entry = self.entry._entry  # the tk entry: CTkEntry does not expose the selection
+        # Typing over a selection puts the character where the selection starts
+        position = entry.index("sel.first") if entry.selection_present() else entry.index("insert")
+        return "break" if self._refuses_key(event.char, position) else None
+
     def _apply_mask(self) -> None:
         text = self.entry.get()
         masked = self._mask(text)
         if masked != text:
+            position = cursor_after(self._mask, text, self.entry.index("insert"))
             self._replace(masked)
-            self.entry.icursor("end")
+            self.entry.icursor(position)
 
     def _replace(self, text: str) -> None:
         self.entry.delete(0, "end")
@@ -146,7 +164,7 @@ class PhotoFields(ctk.CTkFrame):
         row = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
         row.pack(fill="x")
         row.grid_columnconfigure((0, 1), weight=1, uniform="field")
-        self._nfe = _Input(row, "NF-e", "Digite a NF-e", nfe_mask, on_nfe)
+        self._nfe = _Input(row, "NF-e", "Digite a NF-e", nfe_mask, on_nfe, refuses_key=refuses_key)
         self._nfe.grid(row=0, column=0, sticky="ew", padx=(0, 6))
         self._date = _Input(row, "Data de entrega", "DD/MM/AAAA", date_mask, on_date)
         self._date.grid(row=0, column=1, sticky="ew", padx=(6, 0))
@@ -269,6 +287,10 @@ class PhotoFields(ctk.CTkFrame):
 
     def _input(self, field: Field) -> "_Input":
         return self._nfe if field == "nfe" else self._date
+
+    def has_typed(self) -> bool:
+        """Something typed and not applied yet, in either field."""
+        return any(self._input(field).pending() is not None for field in ("nfe", "date"))
 
     def restore(self, field: Field) -> None:
         self._input(field).restore()

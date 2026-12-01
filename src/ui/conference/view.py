@@ -357,7 +357,7 @@ class ConferenceView(ctk.CTkFrame):
         if self._images is not None:
             self._images.forget(photo.name)  # read just now: new or changed content, older images are stale
             if photo.name == self._current:
-                self._open_photo(photo.name)
+                self._refresh_open_photo()
         self.btn_folder.configure(text=self._folder_label(f"lendo {done} de {total}"))
         self._schedule_save()
         if self._render_job is None:  # at most every 250 ms while photos arrive
@@ -430,7 +430,7 @@ class ConferenceView(ctk.CTkFrame):
         if self._images is None or self._work is None:
             return
         # A click on the list takes no focus, so what is typed is applied first: to the photo left behind, or to
-        # the same photo when it is opened again (a click on its row, or read again after its file changed).
+        # the same photo when its row is clicked again.
         applied = self._current is None or self.panel.fields.commit_pending()
         if not applied and name != self._current:
             return  # a refused value keeps the photo open with its message, instead of being lost unseen
@@ -438,6 +438,17 @@ class ConferenceView(ctk.CTkFrame):
         self.list.set_current(name)
         self._show_header()
         self._show_fields(values=applied)  # a refused value of this photo stays in its field
+        self._load_images(name)
+
+    def _refresh_open_photo(self) -> None:
+        """The open photo was read again in the background (its file changed). Nothing typed is applied, since
+        the user did not choose to leave it and may be halfway through a number: what they typed stays in the
+        field, and a field they did not touch shows the new reading."""
+        self._show_header()
+        self._show_fields(values=not self.panel.fields.has_typed())
+        self._load_images(self._current)
+
+    def _load_images(self, name: str) -> None:
         shown = [photo.name for photo, _ in self._batch.rows(self._chip)]
         kept = self._images.cached(name)
         if kept is None:
@@ -514,7 +525,9 @@ class ConferenceView(ctk.CTkFrame):
         except DateError as error:
             self.panel.fields.show_error("date", str(error))
             return False
-        if value == photo.typed_date:  # "14/11" for 14/11/2026: shown as stored again, as for the number
+        # "14/11" for 14/11/2026 is shown as stored again, as for the number. An emptied field does not clear
+        # the date either (a "Pronta" photo would drop to "Sem data" from one slip): another date replaces it.
+        if value is None or value == photo.typed_date:
             self.panel.fields.restore("date")
             return True
         photo.set_typed_date(value)
