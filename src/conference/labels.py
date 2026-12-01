@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import date
 
-from conference.batch import Chip, Summary
+from conference.batch import Chip, ConfirmResult, DateResult, Summary
 from conference.dates import full, short
 from conference.names import shorten_middle
 from conference.photo import Photo, Status
@@ -38,8 +38,42 @@ def chip_tone(chip: Chip) -> Tone | None:
     return _CHIP_TONES.get(chip)
 
 
-def selection_label(count: int) -> str:
-    return _plural(count, "selecionada", "selecionadas")
+def selection_label(count: int, hidden: int = 0) -> str:
+    """With `hidden`, how many of them the filter hides: the batch actions apply to them too (#51)."""
+    label = _plural(count, "selecionada", "selecionadas")
+    return f"{label} · {hidden} fora do filtro" if hidden else label
+
+
+def date_result_message(result: DateResult, value: date) -> str:
+    """What "aplicar data" did, and what it left out and why (#51)."""
+    if not result.changed:
+        if result.locked == 1:
+            return "Nenhuma foto mudou: ela tem data do sistema."
+        if result.locked:
+            return f"Nenhuma foto mudou: as {result.locked} têm data do sistema."
+        return "Nenhuma foto mudou: todas já tinham essa data."
+    message = f"Data {short(value)} aplicada em {_plural(result.changed, 'foto', 'fotos')}."
+    if result.locked == 1:
+        message += " 1 com data do sistema ficou como estava."
+    elif result.locked:
+        message += f" {result.locked} com data do sistema ficaram como estavam."
+    return message
+
+
+def confirm_result_message(result: ConfirmResult) -> str:
+    """What "Marcar conferidas" did, and what it left out and why (#51)."""
+    parts = []
+    if result.confirmed == 1:
+        parts.append("1 foto marcada como conferida.")
+    elif result.confirmed:
+        parts.append(f"{result.confirmed} fotos marcadas como conferidas.")
+    if result.incomplete:
+        verb = "ficou" if result.incomplete == 1 else "ficaram"
+        parts.append(f"{result.incomplete} {verb} de fora: falta NF-e ou data.")
+    if result.duplicates:
+        what = "é duplicata" if result.duplicates == 1 else "são duplicatas"
+        parts.append(f"{result.duplicates} {what}: compare antes de confirmar.")
+    return " ".join(parts) or "Nenhuma foto mudou: todas já estavam conferidas."
 
 
 def panel_title(photo: Photo) -> str:

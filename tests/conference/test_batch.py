@@ -2,7 +2,17 @@ from datetime import date, datetime
 
 import pytest
 
-from conference.batch import Batch, Chip, DuplicateUnresolved, MissingField, neighbors, reloaded, step_from
+from conference.batch import (
+    Batch,
+    Chip,
+    ConfirmResult,
+    DateResult,
+    DuplicateUnresolved,
+    MissingField,
+    neighbors,
+    reloaded,
+    step_from,
+)
 from conference.photo import Photo, Status, SystemInfo
 
 D13, D14, D15 = date(2026, 11, 13), date(2026, 11, 14), date(2026, 11, 15)
@@ -254,13 +264,23 @@ class TestDates:
 
     def test_apply_date_skips_photos_with_a_system_date(self):
         b = batch(p("a.jpg", 1), p("b.jpg", 2, system_date=D13), p("c.jpg", 3, D15, confirmed=True))
-        assert b.apply_date(["a.jpg", "b.jpg", "c.jpg"], D14) == 2
+        assert b.apply_date(["a.jpg", "b.jpg", "c.jpg"], D14) == DateResult(changed=2, locked=1)
         assert [b.photo(n).date for n in ("a.jpg", "b.jpg", "c.jpg")] == [D14, D13, D14]
         assert not b.photo("c.jpg").confirmed
 
+    def test_the_results_name_the_photos_that_changed(self):
+        """After "Marcar conferidas" the confirmed ones leave the selection and those left out stay checked (#78)."""
+        b = batch(p("a.jpg", 1), p("b.jpg", 2, system_date=D13), p("c.jpg", 3, D14), p("d.jpg", None, D14))
+        assert b.apply_date(["a.jpg", "b.jpg"], D14).changed_names == ("a.jpg",)
+        assert b.confirm_many(["a.jpg", "c.jpg", "d.jpg"]).changed_names == ("a.jpg", "c.jpg")
+
     def test_apply_date_skips_discarded_photos(self):
         b = batch(p("a.jpg", 1, discarded=True))
-        assert b.apply_date(["a.jpg"], D14) == 0
+        assert b.apply_date(["a.jpg"], D14) == DateResult(changed=0, locked=0)
+
+    def test_a_photo_that_already_has_the_date_is_neither_changed_nor_skipped(self):
+        b = batch(p("a.jpg", 1, D14))
+        assert b.apply_date(["a.jpg"], D14) == DateResult(changed=0, locked=0)
 
 
 class TestConfirm:
@@ -293,17 +313,19 @@ class TestConfirm:
 
     def test_confirm_many_skips_duplicates(self):
         b = batch(p("a.jpg", 1, D14), p("b.jpg", 1, D14), p("c.jpg", 2, D14))
-        assert b.confirm_many(["a.jpg", "b.jpg", "c.jpg"]) == 1
+        assert b.confirm_many(["a.jpg", "b.jpg", "c.jpg"]) == ConfirmResult(confirmed=1, incomplete=0, duplicates=2)
         assert [b.photo(n).confirmed for n in ("a.jpg", "b.jpg", "c.jpg")] == [False, False, True]
 
     def test_confirm_many_counts_only_the_photos_it_changed(self):
+        """Photos already ready are neither confirmed again nor counted as left out (#51)."""
         ready = [p(f"r{i}.jpg", 10 + i, D14, confirmed=True) for i in range(8)]
         b = batch(*ready, p("a.jpg", 1, D14), p("b.jpg", 2, D14))
-        assert b.confirm_many([x.name for x in b.visible()]) == 2
+        assert b.confirm_many([x.name for x in b.visible()]) == ConfirmResult(confirmed=2, incomplete=0, duplicates=0)
 
     def test_confirm_many_confirms_only_the_complete_ones(self):
         b = batch(p("a.jpg", 1, D14), p("b.jpg", 2), p("c.jpg", None, D14), p("d.jpg", 4, system_date=D13))
-        assert b.confirm_many(["a.jpg", "b.jpg", "c.jpg", "d.jpg"]) == 2
+        assert b.confirm_many(["a.jpg", "b.jpg", "c.jpg", "d.jpg"]) == ConfirmResult(
+            confirmed=2, incomplete=2, duplicates=0)
         assert [b.photo(n).confirmed for n in ("a.jpg", "b.jpg", "c.jpg", "d.jpg")] == [True, False, False, True]
 
 

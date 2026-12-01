@@ -2,10 +2,12 @@ from datetime import date, datetime
 
 import pytest
 
-from conference.batch import Chip, Summary
+from conference.batch import Chip, ConfirmResult, DateResult, Summary
 from conference.labels import (
     chip_tone,
+    confirm_result_message,
     date_origin,
+    date_result_message,
     fields_of,
     hint_label,
     nfe_origin,
@@ -180,6 +182,43 @@ class TestChipTone:
 @pytest.mark.parametrize(("count", "label"), [(1, "1 selecionada"), (3, "3 selecionadas")])
 def test_selection_label(count, label):
     assert selection_label(count) == label
+
+
+@pytest.mark.parametrize(("count", "hidden", "label"), [
+    (5, 3, "5 selecionadas · 3 fora do filtro"),
+    (1, 1, "1 selecionada · 1 fora do filtro"),
+])
+def test_the_selection_says_how_many_the_filter_hides(count, hidden, label):
+    """The batch actions apply to every checked photo, also those the filter hides (#51)."""
+    assert selection_label(count, hidden) == label
+
+
+class TestBatchResults:
+    """What a batch action did, and what it left out and why (#51)."""
+
+    @pytest.mark.parametrize(("result", "message"), [
+        (DateResult(3, 0), "Data 14/11 aplicada em 3 fotos."),
+        (DateResult(1, 0), "Data 14/11 aplicada em 1 foto."),
+        (DateResult(3, 2), "Data 14/11 aplicada em 3 fotos. 2 com data do sistema ficaram como estavam."),
+        (DateResult(3, 1), "Data 14/11 aplicada em 3 fotos. 1 com data do sistema ficou como estava."),
+        (DateResult(0, 2), "Nenhuma foto mudou: as 2 têm data do sistema."),
+        (DateResult(0, 1), "Nenhuma foto mudou: ela tem data do sistema."),
+        (DateResult(0, 0), "Nenhuma foto mudou: todas já tinham essa data."),
+    ])
+    def test_applying_a_date(self, result, message):
+        assert date_result_message(result, NOV_14) == message
+
+    @pytest.mark.parametrize(("result", "message"), [
+        (ConfirmResult(3, 0, 0), "3 fotos marcadas como conferidas."),
+        (ConfirmResult(1, 0, 0), "1 foto marcada como conferida."),
+        (ConfirmResult(3, 2, 1), "3 fotos marcadas como conferidas. 2 ficaram de fora: falta NF-e ou data. "
+                                 "1 é duplicata: compare antes de confirmar."),
+        (ConfirmResult(0, 1, 0), "1 ficou de fora: falta NF-e ou data."),
+        (ConfirmResult(0, 0, 2), "2 são duplicatas: compare antes de confirmar."),
+        (ConfirmResult(0, 0, 0), "Nenhuma foto mudou: todas já estavam conferidas."),
+    ])
+    def test_marking_as_checked(self, result, message):
+        assert confirm_result_message(result) == message
 
 
 class TestPanel:
