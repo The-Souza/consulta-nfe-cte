@@ -124,6 +124,7 @@ class ConferenceView(ctk.CTkFrame):
         self._cancelled = False  # the last load was stopped by Cancelar
         self._chip = Chip.ALL
         self._checked: set[str] = set()  # names of the selected photos, across filters (R8)
+        self._result_notice: str | None = None  # the result of the last batch action, while it is shown
         self._current: str | None = None  # the photo open in the panel
         self._images: ImageWorker | None = None  # one per work folder, stopped when it changes or on leaving
         make_topbar(self, "Upload de canhotos", user_name, on_logout, on_back=on_back)
@@ -475,6 +476,8 @@ class ConferenceView(ctk.CTkFrame):
         another = name != self._current
         if another and self.banner.visible and self.banner.text.startswith(_DUPLICATE_START):
             self.banner.hide()  # it spoke of the photo left behind
+        if another:
+            self._hide_result()
         self._current = name
         self.list.set_current(name)
         self._show_header()
@@ -626,11 +629,13 @@ class ConferenceView(ctk.CTkFrame):
         self._render()
 
     def _toggle(self, name: str) -> None:
+        self._hide_result()
         self._checked ^= {name}
         self._render()
 
     def _toggle_all(self) -> None:
         """The heading box: checks every row of the filter, or clears them when all are checked."""
+        self._hide_result()
         shown = {photo.name for photo, _ in self._batch.rows(self._chip)}
         if shown <= self._checked:
             self._checked -= shown
@@ -639,6 +644,7 @@ class ConferenceView(ctk.CTkFrame):
         self._render()
 
     def _clear_checked(self) -> None:
+        self._hide_result()
         self._checked.clear()
         self._render()
 
@@ -660,7 +666,7 @@ class ConferenceView(ctk.CTkFrame):
         if open_checked and not self.panel.fields.commit_pending(only=("nfe",)):
             return
         result = self._batch.apply_date(self._checked, value)
-        self._batch_done(result.changed, date_result_message(result, value))
+        self._batch_done(result.changed_names, result.locked > 0, date_result_message(result, value))
         if open_checked:
             self._show_fields(values=True, force=("date",))  # the batch date replaces what was being typed
 
@@ -670,17 +676,29 @@ class ConferenceView(ctk.CTkFrame):
         if self._current in self._checked and not self.panel.fields.commit_pending():
             return
         result = self._batch.confirm_many(self._checked)
-        self._batch_done(result.confirmed, confirm_result_message(result))
+        skipped = result.incomplete + result.duplicates > 0
+        self._batch_done(result.changed_names, skipped, confirm_result_message(result))
 
-    def _batch_done(self, changed: int, message: str) -> None:
-        """Says what a batch action did and what it left out (#51). When something changed the selection is
-        cleared, so the next action does not take photos the user forgot were checked; when nothing did, it
-        stays, to fix what was left out."""
+    def _batch_done(self, changed: tuple[str, ...], skipped: bool, message: str) -> None:
+        """Says what a batch action did and what it left out (#51). The photos that changed leave the selection,
+        so the next action does not take them again; those left out stay checked, to fix them (#78).
+
+        An error that still holds (the session expired, the progress could not be saved) is not covered: the
+        message is not shown then. Otherwise it goes away at the next action (_hide_result)."""
         if changed:
             self._schedule_save()
-            self._checked.clear()
-        self.banner.show(Tone.OK if changed else Tone.WARNING, message)
+            self._checked.difference_update(changed)
+        if not (self.banner.visible and self.banner.text in (_SESSION_LOST, _SAVE_FAILED)):
+            tone = Tone.OK if changed else Tone.WARNING if skipped else Tone.INFO  # nothing to fix: just said
+            self.banner.show(tone, message)
+            self._result_notice = message
         self._render()
+
+    def _hide_result(self) -> None:
+        """The result of the last batch action describes a state that the next action changes."""
+        if self._result_notice is not None and self.banner.visible and self.banner.text == self._result_notice:
+            self.banner.hide()
+        self._result_notice = None
 
     # ------------------------------------------------------------------
     # CONFIRM AND DISCARD
