@@ -56,7 +56,7 @@ class _Input(ctk.CTkFrame):
         self._drawn = ""  # the text last drawn from the photo: only a different one is applied
         self.entry.bind("<KeyPress>", self._on_key)
         self.entry.bind("<KeyRelease>", lambda _event: self._apply_mask())
-        self.entry.bind("<Return>", lambda _event: self.commit())
+        # Enter is handled by the screen (R16): it applies what is typed and confirms, once
         self.entry.bind("<FocusOut>", lambda _event: self._on_focus_out())
 
     def _on_focus_out(self) -> None:
@@ -312,6 +312,14 @@ class PhotoFields(ctk.CTkFrame):
     def clear_error(self, field: Field) -> None:
         if self._errors.pop(field, None) is not None:
             self._draw_origins()
+
+    def focused_field(self) -> Field | None:
+        """The field with the cursor: there the keys type instead of being shortcuts (R16)."""
+        focused = self._nfe._focused()
+        for field in ("nfe", "date"):
+            if focused is self._input(field).entry._entry:
+                return field
+        return None
 
     def focus_field(self, field: Field) -> None:
         self._input(field).entry.focus_set()
