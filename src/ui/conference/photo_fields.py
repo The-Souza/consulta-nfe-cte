@@ -45,18 +45,22 @@ class _Input(ctk.CTkFrame):
         self.origin = ctk.CTkLabel(self, text="", anchor="w", height=18, font=theme.font(theme.FONT_SIZE_XS))
         self.origin.pack(fill="x", pady=(2, 0))
         self._leave_job: str | None = None
+        self._gone = False  # set on destroy
         self._drawn = ""  # the text last drawn from the photo: only a different one is applied
         self.entry.bind("<KeyRelease>", lambda _event: self._apply_mask())
         self.entry.bind("<Return>", lambda _event: self.commit())
         self.entry.bind("<FocusOut>", lambda _event: self._on_focus_out())
 
     def _on_focus_out(self) -> None:
-        # Where the focus went is known only once Tk has moved it.
-        if self._leave_job is None:
+        # Where the focus went is known only once Tk has moved it. A field being destroyed (Voltar with the
+        # cursor in it) also loses the focus: nothing is scheduled then.
+        if self._leave_job is None and not self._gone:
             self._leave_job = self.after_idle(self._left)
 
     def _left(self) -> None:
         self._leave_job = None
+        if self._gone:
+            return
         if self._focused() is None:
             # The window lost the focus (the user went to check the number in WhatsApp): a half-typed value is
             # not applied. It is when they come back and leave the field, or by commit_pending.
@@ -121,6 +125,7 @@ class _Input(ctk.CTkFrame):
         self.entry.configure(border_color=border)
 
     def destroy(self) -> None:
+        self._gone = True
         if self._leave_job is not None:
             self.after_cancel(self._leave_job)
             self._leave_job = None
@@ -154,6 +159,7 @@ class PhotoFields(ctk.CTkFrame):
             self._dates, text="Datas do lote:", text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM),
         )
         self._date_items: list = [self._dates_title]
+        self._shown_dates: tuple[date, ...] = ()
         self._hint = ctk.CTkLabel(
             self, text="", image=get_icon("clock", 13, theme.TEXT_MUTED), compound="left", anchor="w",
             text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM),
@@ -201,9 +207,11 @@ class PhotoFields(ctk.CTkFrame):
                                   _LOCKED_BORDER if fields.date_locked else theme.BORDER_INPUT)
 
     def _draw_dates(self, dates: tuple[date, ...]) -> None:
-        shown = [item.cget("text") for item in self._date_items[1:]]
         wanted = [f"{key}  {short(value)}" for key, value in enumerate(dates, start=1)]
-        if shown != wanted:  # rebuilding the buttons on every redraw would flicker
+        # The dates, not the labels: two dates a year apart read the same "14/11" (rebuilding on every redraw
+        # would flicker).
+        if dates != self._shown_dates:
+            self._shown_dates = dates
             for item in self._date_items[1:]:
                 item.destroy()
             self._date_items = [self._dates_title, *(

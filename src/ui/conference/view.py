@@ -492,8 +492,10 @@ class ConferenceView(ctk.CTkFrame):
             # wrong number is cleared through "O número desta está errado" (R19).
             self.panel.fields.restore("nfe")
             return True
-        if nfe == photo.nfe:  # the focus only passed by: nothing to redraw
-            self.panel.fields.clear_error("nfe")
+        if nfe == photo.nfe:
+            # Nothing changed ("004396825" is the same number): the field shows the stored value again, or that
+            # text would stay "typed" and be applied over a later reading of the photo.
+            self.panel.fields.restore("nfe")
             return True
         photo.set_nfe(nfe)
         self._field_applied()
@@ -505,15 +507,15 @@ class ConferenceView(ctk.CTkFrame):
             return True
         if photo.typed_date is not None and text.strip() == full(photo.typed_date):
             # Unchanged: not checked again, or a date saved months ago would now be "muito antiga".
-            self.panel.fields.clear_error("date")
+            self.panel.fields.restore("date")
             return True
         try:
             value = parse_date(text, date.today())
         except DateError as error:
             self.panel.fields.show_error("date", str(error))
             return False
-        if value == photo.typed_date:
-            self.panel.fields.clear_error("date")
+        if value == photo.typed_date:  # "14/11" for 14/11/2026: shown as stored again, as for the number
+            self.panel.fields.restore("date")
             return True
         photo.set_typed_date(value)
         self._field_applied()
@@ -591,9 +593,10 @@ class ConferenceView(ctk.CTkFrame):
 
     def _apply_date(self, value) -> None:
         """Skips the photos with a system date (R8): the portal's date always wins."""
-        # The bar takes no focus: what is typed in the open photo is applied first, or the redraw drops it. Only
-        # when the open photo is among the checked ones: otherwise its fields are not redrawn.
-        if self._current in self._checked and not self.panel.fields.commit_pending():
+        # The bar takes no focus: a number typed in the open photo is applied first, or the redraw drops it. Only
+        # when the open photo is among the checked ones (otherwise its fields are not redrawn), and not a date
+        # being typed: the batch date replaces it, as with the date buttons of the panel.
+        if self._current in self._checked and not self.panel.fields.commit_pending(only=("nfe",)):
             return
         if self._batch.apply_date(self._checked, value):
             self._schedule_save()
@@ -645,7 +648,7 @@ class ConferenceView(ctk.CTkFrame):
         """Voltar, Sair or the old flow: the workers stop and what was reviewed is saved."""
         if self._current is not None:
             # A value typed but not applied is saved too; once _destroyed is set, a FocusOut during the teardown
-            # does nothing.
+            # does nothing. A refused one is lost: the screen is closing and there is nowhere to show it.
             self.panel.fields.commit_pending()
         self._cancel()
         if self._images is not None:
