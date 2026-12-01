@@ -62,7 +62,8 @@ _NFE_ORIGINS = {
 def nfe_origin(photo: Photo) -> tuple[str, Tone]:
     if photo.nfe is None or photo.nfe_source is None:
         return "não lida", Tone.ERROR
-    return _NFE_ORIGINS[photo.nfe_source]
+    # An unknown origin (a progress file edited by hand) is a number to check, not a broken screen.
+    return _NFE_ORIGINS.get(photo.nfe_source, _NFE_ORIGINS["ocr"])
 
 
 def date_origin(photo: Photo) -> tuple[str, Tone]:

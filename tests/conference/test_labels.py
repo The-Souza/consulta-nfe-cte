@@ -39,6 +39,10 @@ class TestNfeOrigin:
     def test_without_a_number_it_was_not_read(self):
         assert nfe_origin(Photo("a.jpg", "h")) == ("não lida", Tone.ERROR)
 
+    def test_an_unknown_origin_asks_to_check_it(self):
+        """A progress file edited by hand must not break every redraw of the screen."""
+        assert nfe_origin(Photo("a.jpg", "h", nfe=1, nfe_source="QR")) == ("lida pelo OCR, confira", Tone.WARNING)
+
 
 class TestDateOrigin:
     """Where the date in the field came from (R12, R14)."""
