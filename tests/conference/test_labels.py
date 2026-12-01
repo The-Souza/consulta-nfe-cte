@@ -5,6 +5,10 @@ import pytest
 from conference.batch import Chip, Summary
 from conference.labels import (
     chip_tone,
+    date_origin,
+    fields_of,
+    hint_label,
+    nfe_origin,
     panel_title,
     position_label,
     row_values,
@@ -18,6 +22,93 @@ from utils.status import Tone
 
 NOV_14, NOV_15, NOV_16, NOV_17, NOV_18 = (date(2026, 11, d) for d in range(14, 19))
 LONG_NAME = "WhatsApp Image 2026-11-14 at 18.42.07 (1).jpeg"
+
+
+class TestNfeOrigin:
+    """Where the number in the field came from (R11)."""
+
+    def test_read_from_the_qr_code_is_a_valid_key(self):
+        assert nfe_origin(Photo("a.jpg", "h", nfe=1, nfe_source="qr")) == ("QR code · chave válida", Tone.OK)
+
+    def test_read_by_ocr_asks_to_check_it(self):
+        assert nfe_origin(Photo("a.jpg", "h", nfe=1, nfe_source="ocr")) == ("lida pelo OCR, confira", Tone.WARNING)
+
+    def test_typed_by_the_user_is_corrected(self):
+        assert nfe_origin(Photo("a.jpg", "h", nfe=1, nfe_source="typed")) == ("corrigida", Tone.NEUTRAL)
+
+    def test_without_a_number_it_was_not_read(self):
+        assert nfe_origin(Photo("a.jpg", "h")) == ("não lida", Tone.ERROR)
+
+    def test_a_number_without_a_recorded_origin_asks_to_check_it(self):
+        """Not "não lida" in red under a filled field."""
+        assert nfe_origin(Photo("a.jpg", "h", nfe=1)) == ("lida pelo OCR, confira", Tone.WARNING)
+
+    def test_an_unknown_origin_asks_to_check_it(self):
+        """A progress file edited by hand must not break every redraw of the screen."""
+        assert nfe_origin(Photo("a.jpg", "h", nfe=1, nfe_source="QR")) == ("lida pelo OCR, confira", Tone.WARNING)
+
+
+class TestDateOrigin:
+    """Where the date in the field came from (R12, R14)."""
+
+    def test_from_the_portal_it_is_locked(self):
+        photo = Photo("a.jpg", "h", system=SystemInfo("found", NOV_14, datetime(2026, 11, 25)))
+        assert date_origin(photo) == ("do sistema, não é alterada", Tone.INFO)
+
+    def test_typed_by_the_user(self):
+        assert date_origin(Photo("a.jpg", "h", typed_date=NOV_14)) == ("digitada", Tone.NEUTRAL)
+
+    def test_without_a_date_it_is_missing(self):
+        assert date_origin(Photo("a.jpg", "h")) == ("falta", Tone.WARNING)
+
+    def test_the_portal_without_a_date_leaves_it_to_type(self):
+        photo = Photo("a.jpg", "h", system=SystemInfo("found", None, datetime(2026, 11, 25)))
+        assert date_origin(photo) == ("falta", Tone.WARNING)
+
+
+class TestHintLabel:
+    """The date hint from the file name (R13)."""
+
+    def test_a_whatsapp_photo_says_when_it_was_received(self):
+        assert hint_label(LONG_NAME) == "Foto recebida no WhatsApp em 14/11 às 18:42"
+
+    def test_a_name_without_a_date_has_no_hint(self):
+        assert hint_label("canhoto.jpg") is None
+
+
+class TestFieldsOf:
+    """What the fields of the open photo show (R11–R13)."""
+
+    def test_a_read_photo_with_a_typed_date(self):
+        photo = Photo(LONG_NAME, "h", nfe=4396825, nfe_source="qr", typed_date=NOV_14)
+        fields = fields_of(photo, Status.TO_CHECK, [NOV_14, NOV_15])
+        assert fields.nfe == "4396825" and fields.nfe_origin == ("QR code · chave válida", Tone.OK)
+        assert not fields.nfe_alert
+        assert fields.date == "14/11/2026" and fields.date_origin == ("digitada", Tone.NEUTRAL)
+        assert not fields.date_locked
+        assert fields.batch_dates == (NOV_14, NOV_15)
+        assert fields.hint == "Foto recebida no WhatsApp em 14/11 às 18:42"
+
+    def test_an_unread_photo_has_empty_fields_and_a_red_number(self):
+        fields = fields_of(Photo("a.jpg", "h"), Status.UNREAD, [])
+        assert fields.nfe == "" and fields.nfe_alert
+        assert fields.date == "" and fields.date_origin == ("falta", Tone.WARNING)
+        assert fields.hint is None
+
+    def test_a_duplicate_has_a_red_number(self):
+        photo = Photo("a.jpg", "h", nfe=1, nfe_source="qr")
+        assert fields_of(photo, Status.DUPLICATE, []).nfe_alert
+
+    def test_a_system_date_is_locked(self):
+        photo = Photo("a.jpg", "h", nfe=1, nfe_source="qr",
+                      system=SystemInfo("found", NOV_15, datetime(2026, 11, 25)))
+        fields = fields_of(photo, Status.TO_CHECK, [NOV_15])
+        assert fields.date == "15/11/2026" and fields.date_locked
+
+    def test_only_the_first_nine_batch_dates_have_buttons(self):
+        """They match the 1–9 shortcuts."""
+        dates = [date(2026, 11, day) for day in range(1, 13)]
+        assert fields_of(Photo("a.jpg", "h"), Status.UNREAD, dates).batch_dates == tuple(dates[:9])
 
 
 class TestRow:

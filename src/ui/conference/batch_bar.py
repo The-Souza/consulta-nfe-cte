@@ -72,6 +72,9 @@ class BatchBar(ctk.CTkFrame):
                 self._date_row, text=_NO_DATES, text_color=_TEXT, font=theme.font(theme.FONT_SIZE_SM),
             )]
         self._items = [self._title, *items]
+        # A new item gets its size only once drawn: lay the line out again then, or they pile up.
+        for item in items:
+            item.bind("<Configure>", lambda _event: self._schedule_flow(), add="+")
         self._schedule_flow()
 
     def _schedule_flow(self) -> None:

@@ -2,6 +2,7 @@ import dataclasses
 import logging
 import threading
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 from tkinter import filedialog
 from typing import Callable
@@ -12,13 +13,16 @@ import local_config
 from conference import progress
 from conference.batch import Batch, Chip, neighbors, reloaded, step_from
 from conference.folders import WorkFolder, snapshot
-from conference.labels import chip_tone, panel_title, position_label
+from conference.dates import DateError, full, parse_date
+from conference.labels import chip_tone, fields_of, panel_title, position_label
+from conference.nfe import NfeError, parse_nfe
 from conference.photo import Photo
 from ui import theme
 from ui.conference.batch_bar import BatchBar
 from ui.conference.bottom_bar import BottomBar
 from ui.conference.empty_state import EmptyState
 from ui.conference.photo_list import PhotoList
+from ui.conference.photo_fields import Field
 from ui.conference.photo_panel import PhotoPanel
 from ui.conference.steps import Steps
 from ui.icons import get_icon
@@ -119,7 +123,10 @@ class ConferenceView(ctk.CTkFrame):
         )
         self.card.pack(side="left", fill="y")
         self.card.pack_propagate(False)
-        self.panel = PhotoPanel(self.content, on_previous=lambda: self._step(-1), on_next=lambda: self._step(1))
+        self.panel = PhotoPanel(
+            self.content, on_previous=lambda: self._step(-1), on_next=lambda: self._step(1),
+            on_nfe=self._commit_nfe, on_date=self._commit_date, on_pick_date=self._pick_date,
+        )
         self.panel.pack(side="left", fill="both", expand=True, padx=(theme.SPACE_LG, 0))
         self.chips = FilterChips(
             self.card, on_pick=self._on_chip, chips=[(chip.name, chip.label) for chip in Chip],
@@ -169,6 +176,10 @@ class ConferenceView(ctk.CTkFrame):
 
     def _pick_folder(self) -> None:
         if self._loading:
+            return
+        # What is typed belongs to the previous folder's photo: applied before switching, and a refused value
+        # keeps the folder open with its message, as when opening another photo.
+        if self._current is not None and not self.panel.fields.commit_pending():
             return
         current = self._work.root if self._work else None
         picked = filedialog.askdirectory(
@@ -347,7 +358,7 @@ class ConferenceView(ctk.CTkFrame):
         if self._images is not None:
             self._images.forget(photo.name)  # read just now: new or changed content, older images are stale
             if photo.name == self._current:
-                self._open_photo(photo.name)
+                self._refresh_open_photo()
         self.btn_folder.configure(text=self._folder_label(f"lendo {done} de {total}"))
         self._schedule_save()
         if self._render_job is None:  # at most every 250 ms while photos arrive
@@ -419,9 +430,28 @@ class ConferenceView(ctk.CTkFrame):
         """Opens a photo in the panel; its images come from memory at once or from the image worker (R9, R10)."""
         if self._images is None or self._work is None:
             return
+        # A click on the list takes no focus, so what is typed is applied first: to the photo left behind, or to
+        # the same photo when its row is clicked again.
+        applied = self._current is None or self.panel.fields.commit_pending()
+        if not applied and name != self._current:
+            return  # a refused value keeps the photo open with its message, instead of being lost unseen
+        another = name != self._current
         self._current = name
         self.list.set_current(name)
         self._show_header()
+        # Another photo: both fields show it. The same one again: a refused value of it stays in its field.
+        self._show_fields(values=applied or another, force=("nfe", "date") if another else ())
+        self._load_images(name)
+
+    def _refresh_open_photo(self) -> None:
+        """The open photo was read again in the background (its file changed). Nothing typed is applied, since
+        the user did not choose to leave it and may be halfway through a number: what they typed stays in the
+        field, and a field they did not touch shows the new reading."""
+        self._show_header()
+        self._show_fields(values=True)  # each field with nothing typed shows the new reading; the others keep it
+        self._load_images(self._current)
+
+    def _load_images(self, name: str) -> None:
         shown = [photo.name for photo, _ in self._batch.rows(self._chip)]
         kept = self._images.cached(name)
         if kept is None:
@@ -439,6 +469,91 @@ class ConferenceView(ctk.CTkFrame):
         self.panel.show_photo(
             panel_title(photo), self._batch.status(photo.name), photo.name, position_label(at, len(shown)),
         )
+        self._show_fields(values=False)
+
+    # ------------------------------------------------------------------
+    # FIELDS
+    # ------------------------------------------------------------------
+
+    def _show_fields(self, values: bool, force: tuple[Field, ...] = ()) -> None:
+        """The fields of the open photo. `values` rewrites the entries that hold nothing typed (and the field just
+        applied); `force` rewrites those fields whatever they hold."""
+        photo = self._batch.photo(self._current)
+        status = self._batch.status(photo.name)
+        self.panel.fields.show(fields_of(photo, status, self._batch.batch_dates()), values, force)
+
+    def _editing(self) -> Photo | None:
+        """The open photo while the fields can change it: not after leaving the screen, when a FocusOut can
+        still arrive during the teardown."""
+        if self._destroyed or self._current is None:
+            return None
+        try:
+            return self._batch.photo(self._current)
+        except KeyError:
+            return None
+
+    def _commit_nfe(self, text: str) -> bool:
+        """A new number is a new invoice: the photo goes back to "A conferir" (R11). False when refused."""
+        photo = self._editing()
+        if photo is None:
+            return True
+        try:
+            nfe = parse_nfe(text)
+        except NfeError as error:
+            self.panel.fields.show_error("nfe", str(error))
+            return False
+        if nfe is None:
+            # An emptied field does not clear the number: that would also drop the portal's date lock (R14). A
+            # wrong number is cleared through "O número desta está errado" (R19).
+            self.panel.fields.restore("nfe")
+            return True
+        if nfe == photo.nfe:
+            # Nothing changed ("004396825" is the same number): the field shows the stored value again, or that
+            # text would stay "typed" and be applied over a later reading of the photo.
+            self.panel.fields.restore("nfe")
+            return True
+        photo.set_nfe(nfe)
+        self._field_applied()
+        return True
+
+    def _commit_date(self, text: str) -> bool:
+        photo = self._editing()
+        if photo is None or photo.date_locked:
+            return True
+        if photo.typed_date is not None and text.strip() == full(photo.typed_date):
+            # Unchanged: not checked again, or a date saved months ago would now be "muito antiga".
+            self.panel.fields.restore("date")
+            return True
+        try:
+            value = parse_date(text, date.today())
+        except DateError as error:
+            self.panel.fields.show_error("date", str(error))
+            return False
+        # "14/11" for 14/11/2026 is shown as stored again, as for the number. An emptied field does not clear
+        # the date either (a "Pronta" photo would drop to "Sem data" from one slip): another date replaces it.
+        if value is None or value == photo.typed_date:
+            self.panel.fields.restore("date")
+            return True
+        photo.set_typed_date(value)
+        self._field_applied()
+        return True
+
+    def _pick_date(self, value: date) -> None:
+        """A date already used in the review (R13); a system date is never changed (R14)."""
+        # The button takes no focus: a number typed but not applied would be overwritten by the redraw. A date
+        # being typed is not applied: the picked one replaces it.
+        if not self.panel.fields.commit_pending(only=("nfe",)):
+            return
+        photo = self._editing()
+        if photo is None or photo.date_locked:
+            return
+        photo.set_typed_date(value)
+        self._field_applied(force=("date",))  # the picked date replaces what was being typed
+
+    def _field_applied(self, force: tuple[Field, ...] = ()) -> None:
+        self._schedule_save()
+        self._render()
+        self._show_fields(values=True, force=force)
 
     def _on_images(self, name: str, prepared: Prepared) -> None:
         if self._destroyed or self._work is None:
@@ -495,12 +610,22 @@ class ConferenceView(ctk.CTkFrame):
 
     def _apply_date(self, value) -> None:
         """Skips the photos with a system date (R8): the portal's date always wins."""
+        # The bar takes no focus: a number typed in the open photo is applied first, or the redraw drops it. Only
+        # when the open photo is among the checked ones (otherwise its fields are not redrawn), and not a date
+        # being typed: the batch date replaces it, as with the date buttons of the panel.
+        if self._current in self._checked and not self.panel.fields.commit_pending(only=("nfe",)):
+            return
         if self._batch.apply_date(self._checked, value):
             self._schedule_save()
         self._render()
+        if self._current in self._checked:
+            self._show_fields(values=True, force=("date",))  # the batch date replaces what was being typed
 
     def _confirm_checked(self) -> None:
         """Only the photos with an invoice number and a date are confirmed (R8)."""
+        # As for the batch dates: what is typed in the open photo counts before deciding what can be confirmed.
+        if self._current in self._checked and not self.panel.fields.commit_pending():
+            return
         if self._batch.confirm_many(self._checked):
             self._schedule_save()
         self._render()
@@ -538,6 +663,10 @@ class ConferenceView(ctk.CTkFrame):
 
     def destroy(self) -> None:
         """Voltar, Sair or the old flow: the workers stop and what was reviewed is saved."""
+        if self._current is not None:
+            # A value typed but not applied is saved too; once _destroyed is set, a FocusOut during the teardown
+            # does nothing. A refused one is lost: the screen is closing and there is nowhere to show it.
+            self.panel.fields.commit_pending()
         self._cancel()
         if self._images is not None:
             self._images.stop()
