@@ -1,6 +1,10 @@
+from datetime import date
+from pathlib import Path
+
 import pytest
 
 from conference.folders import WorkFolder, snapshot
+from conference.send import Outcome
 
 
 @pytest.fixture
@@ -132,3 +136,128 @@ class TestDiscard:
     def test_a_missing_photo_raises(self, work):
         with pytest.raises(FileNotFoundError):
             work.discard("gone.jpg")
+
+
+D14, D15 = date(2026, 11, 14), date(2026, 11, 15)
+
+
+def exported(tmp_path, content: bytes = b"upright") -> Path:
+    """The image the send step made, outside the work folder (D1)."""
+    folder = tmp_path / "temp"
+    folder.mkdir(exist_ok=True)
+    return put(folder, "export.jpg", content)
+
+
+class TestFileAway:
+    def test_sent_image_and_original_go_to_dated_folders(self, work, tmp_path):
+        put(work.inputs_dir, "WhatsApp (1).jpeg", b"original")
+        image = work.file_away(Outcome.SENT, D14, 4406821, exported(tmp_path), "WhatsApp (1).jpeg")
+        assert image == work.root / "enviados" / "2026-11-14" / "4406821.jpg"
+        assert image.read_bytes() == b"upright"
+        original = work.root / "originais" / "2026-11-14" / "4406821__WhatsApp (1).jpeg"
+        assert original.read_bytes() == b"original"
+        assert not (work.inputs_dir / "WhatsApp (1).jpeg").exists()
+
+    def test_approved_goes_to_its_own_folder(self, work, tmp_path):
+        put(work.inputs_dir, "a.jpg")
+        image = work.file_away(Outcome.APPROVED, D15, 7, exported(tmp_path), "a.jpg")
+        assert image == work.root / "ja-aprovadas" / "2026-11-15" / "7.jpg"
+        assert (work.root / "originais" / "2026-11-15" / "7__a.jpg").exists()
+
+    def test_never_overwrites_an_image_or_an_original(self, work, tmp_path):
+        (work.root / "enviados" / "2026-11-14").mkdir(parents=True)
+        put(work.root / "enviados" / "2026-11-14", "7.jpg", b"first")
+        (work.root / "originais" / "2026-11-14").mkdir(parents=True)
+        put(work.root / "originais" / "2026-11-14", "7__a.jpg", b"first original")
+        put(work.inputs_dir, "a.jpg", b"second original")
+        image = work.file_away(Outcome.SENT, D14, 7, exported(tmp_path, b"second"), "a.jpg")
+        assert image.name == "7 (2).jpg" and image.read_bytes() == b"second"
+        assert (work.root / "enviados" / "2026-11-14" / "7.jpg").read_bytes() == b"first"
+        assert (work.root / "originais" / "2026-11-14" / "7__a (2).jpg").read_bytes() == b"second original"
+        assert (work.root / "originais" / "2026-11-14" / "7__a.jpg").read_bytes() == b"first original"
+
+    @pytest.mark.parametrize("outcome", [o for o in Outcome if not o.moves])
+    def test_the_other_outcomes_are_never_filed(self, work, tmp_path, outcome):
+        put(work.inputs_dir, "a.jpg")
+        with pytest.raises(ValueError):
+            work.file_away(outcome, D14, 7, exported(tmp_path), "a.jpg")
+        assert (work.inputs_dir / "a.jpg").exists()
+
+    def test_a_photo_already_gone_files_nothing(self, work, tmp_path):
+        image = exported(tmp_path)
+        with pytest.raises(FileNotFoundError):
+            work.file_away(Outcome.SENT, D14, 7, image, "gone.jpg")
+        assert image.exists()
+        assert not (work.root / "enviados").exists() and not (work.root / "originais").exists()
+
+    def test_a_copy_cut_halfway_leaves_nothing(self, work, tmp_path, monkeypatch):
+        # The temp folder on another disk, which fills up in the middle of the copy
+        put(work.inputs_dir, "a.jpg", b"original")
+
+        def copy_halfway(_source, target):
+            Path(target).write_bytes(b"half")
+            raise OSError("disk full")
+
+        monkeypatch.setattr("conference.folders.shutil.copyfile", copy_halfway)
+        with pytest.raises(OSError):
+            work.file_away(Outcome.SENT, D14, 7, exported(tmp_path), "a.jpg")
+        assert (work.inputs_dir / "a.jpg").read_bytes() == b"original"
+        assert work.sent_index() == {} and not (work.root / "enviados" / "2026-11-14").exists()
+
+    def test_a_photo_that_cannot_leave_takes_its_copy_back(self, work, tmp_path, monkeypatch):
+        # Open in another program: the photo stays, and no image is filed for it
+        put(work.inputs_dir, "a.jpg", b"original")
+
+        def locked(self, _target):
+            raise PermissionError(f"{self.name} is open in another program")
+
+        monkeypatch.setattr(Path, "rename", locked)
+        with pytest.raises(OSError):
+            work.file_away(Outcome.SENT, D14, 7, exported(tmp_path), "a.jpg")
+        assert (work.inputs_dir / "a.jpg").read_bytes() == b"original"
+        assert work.sent_index() == {} and not (work.root / "enviados" / "2026-11-14").exists()
+
+    def test_a_cleanup_keeps_the_other_images_of_the_day(self, work, tmp_path, monkeypatch):
+        (work.root / "enviados" / "2026-11-14").mkdir(parents=True)
+        put(work.root / "enviados" / "2026-11-14", "6.jpg", b"sent before")
+        put(work.inputs_dir, "a.jpg")
+        monkeypatch.setattr(Path, "rename", lambda *_: (_ for _ in ()).throw(PermissionError("open")))
+        with pytest.raises(OSError):
+            work.file_away(Outcome.SENT, D14, 7, exported(tmp_path), "a.jpg")
+        assert work.sent_index() == {6: D14}
+
+    def test_the_sent_folders_are_not_listed_as_photos(self, work, tmp_path):
+        put(work.inputs_dir, "a.jpg")
+        put(work.inputs_dir, "b.jpg")
+        work.file_away(Outcome.SENT, D14, 7, exported(tmp_path), "a.jpg")
+        assert [p.name for p in work.inputs()] == ["b.jpg"]
+
+
+class TestSentIndex:
+    def test_empty_without_the_folders(self, work):
+        assert work.sent_index() == {}
+
+    def test_finds_sent_and_approved_invoices_with_the_folder_date(self, work, tmp_path):
+        put(work.inputs_dir, "a.jpg")
+        put(work.inputs_dir, "b.jpg")
+        work.file_away(Outcome.SENT, D14, 7, exported(tmp_path), "a.jpg")
+        work.file_away(Outcome.APPROVED, D15, 8, exported(tmp_path), "b.jpg")
+        assert work.sent_index() == {7: D14, 8: D15}
+
+    def test_a_suffixed_copy_counts_and_the_latest_date_wins(self, work):
+        for day, name in (("2026-11-14", "7.jpg"), ("2026-11-15", "7 (2).jpg")):
+            (work.root / "enviados" / day).mkdir(parents=True)
+            put(work.root / "enviados" / day, name)
+        assert work.sent_index() == {7: D15}
+
+    def test_ignores_what_it_does_not_understand(self, work):
+        (work.root / "enviados" / "antigos").mkdir(parents=True)
+        put(work.root / "enviados" / "antigos", "7.jpg")
+        (work.root / "enviados" / "2026-11-14").mkdir()
+        put(work.root / "enviados" / "2026-11-14", "notas.txt")
+        put(work.root / "enviados" / "2026-11-14", "foto.jpg")
+        put(work.root / "enviados", "solto.jpg")
+        for name in ("20261114", "2026-W46-6"):  # dates to fromisoformat, never written by the app
+            (work.root / "enviados" / name).mkdir()
+            put(work.root / "enviados" / name, "8.jpg")
+        assert work.sent_index() == {}

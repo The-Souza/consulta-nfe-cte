@@ -24,7 +24,8 @@ APPROVED = "APROVADO"
 _BRAZIL = timezone(timedelta(hours=-3))
 
 
-def _delivery(details: dict) -> date | None:
+def delivery_date(details: dict) -> date | None:
+    """The delivery date in an invoice's details, or None when it is missing or unreadable."""
     raw = (details.get("documentoIndustria") or {}).get("dataEntrega")
     if not raw:
         return None
@@ -67,4 +68,4 @@ def check(
         details = call(lambda: client.get_invoice_details(session, oid, stop=stop))
     except (api.ConnectionFailed, requests.RequestException):
         return SystemInfo("unavailable", None, now())
-    return SystemInfo("found", _delivery(details), now(), status)
+    return SystemInfo("found", delivery_date(details), now(), status)
