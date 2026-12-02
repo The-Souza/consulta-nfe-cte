@@ -4,7 +4,20 @@ Todas as mudanças relevantes do projeto ficam registradas aqui.
 
 O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/). As versões anteriores à 2.0.0 estão descritas nas [releases do GitHub](https://github.com/The-Souza/consulta-nfe-cte/releases).
 
-## [2.0.0-alpha.6] — em andamento
+## [2.0.0-alpha.6] — 2026-12-02
+
+### Adicionado
+- Upload: tela nova de conferência. A pessoa escolhe a pasta com as fotos, de vários dias misturados, e o app lê a NF-e de cada uma em segundo plano, com o andamento e a opção de cancelar. A pasta fica salva para as próximas vezes, e "Adicionar fotos" copia para ela fotos de outro lugar.
+- Upload: a conferência continua de onde parou ao fechar e abrir o app (o andamento fica no arquivo oculto `.conferencia.json` da pasta). Só as fotos novas ou alteradas são lidas de novo, e as que forem jogadas na pasta com o app aberto aparecem ao voltar para a janela.
+- Upload: a lista mostra NF-e, arquivo, data e status (Não lida, Duplicata, Sem data, A conferir, Pronta), com chips de filtro e a contagem de cada um. Várias fotos selecionadas recebem uma data ou são marcadas como conferidas de uma vez, e o aviso diz quais ficaram de fora e por quê.
+- Upload: o painel da foto aberta mostra a foto inteira na posição certa e, embaixo, a caixa da data escrita no canhoto, ampliada. A caixa é achada pelo QR code ou, sem ele, pelos rótulos impressos no canhoto.
+- Upload: no painel, o campo da NF-e diz de onde veio o número (QR code, OCR ou corrigido), e o campo da data de entrega aceita `14/11/26` e `14/11`, recusando data futura ou com mais de 6 meses. Abaixo ficam as datas já usadas na conferência e a hora em que a foto chegou pelo WhatsApp.
+- Upload: a conferência consulta o portal em segundo plano, sem enviar nada. Quando o portal já tem a data de entrega, o campo vem preenchido e travado. O painel avisa quando a NF-e não foi encontrada, quando o canhoto já foi aprovado ou está em outro status e quando o sistema está indisponível.
+- Upload: a conferência pode ser feita pelo teclado: ↑/↓ trocam de foto, 1–9 aplicam as datas já usadas e Enter confirma e abre a próxima pendente. "Descartar foto" move a foto para a subpasta `descartadas/`, sem apagar nada.
+- Upload: duas fotos com a mesma NF-e aparecem como "Duplicata", com o aviso e o botão "Comparar as duas", que mostra as duas fotos com a data, a hora em que chegaram e qual é a mais nítida. "Ficar com esta" descarta a outra e traz a data dela, e "O número desta está errado" apaga o número só daquela foto.
+
+### Alterado
+- Upload: a tela abre no fluxo novo (Carregar → Conferir). O fluxo antigo (Renomear → Enviar) continua no link "Usar o fluxo antigo" até a próxima versão. Na conferência, o botão "Enviar canhotos" fica desabilitado: o envio chega na alpha.7.
 
 ## [2.0.0-alpha.5] — 2026-11-25
 
