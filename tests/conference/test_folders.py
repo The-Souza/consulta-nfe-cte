@@ -1,4 +1,3 @@
-import shutil
 from datetime import date
 from pathlib import Path
 
@@ -184,30 +183,48 @@ class TestFileAway:
             work.file_away(outcome, D14, 7, exported(tmp_path), "a.jpg")
         assert (work.inputs_dir / "a.jpg").exists()
 
-    def test_a_photo_that_cannot_leave_files_nothing(self, work, tmp_path):
-        # Open in another program, or already gone: the image is not filed for a photo still in the review
+    def test_a_photo_already_gone_files_nothing(self, work, tmp_path):
         image = exported(tmp_path)
-        with pytest.raises(OSError):
+        with pytest.raises(FileNotFoundError):
             work.file_away(Outcome.SENT, D14, 7, image, "gone.jpg")
         assert image.exists()
-        assert work.sent_index() == {}
+        assert not (work.root / "enviados").exists() and not (work.root / "originais").exists()
 
-    def test_an_image_that_cannot_be_filed_brings_the_photo_back(self, work, tmp_path, monkeypatch):
+    def test_a_copy_cut_halfway_leaves_nothing(self, work, tmp_path, monkeypatch):
+        # The temp folder on another disk, which fills up in the middle of the copy
         put(work.inputs_dir, "a.jpg", b"original")
-        image = exported(tmp_path)
-        real_move = shutil.move
 
-        def move(source, target):
-            if str(source) == str(image):
-                raise PermissionError("locked by the antivirus")
-            return real_move(source, target)
+        def copy_halfway(_source, target):
+            Path(target).write_bytes(b"half")
+            raise OSError("disk full")
 
-        monkeypatch.setattr("conference.folders.shutil.move", move)
+        monkeypatch.setattr("conference.folders.shutil.copyfile", copy_halfway)
         with pytest.raises(OSError):
-            work.file_away(Outcome.SENT, D14, 7, image, "a.jpg")
+            work.file_away(Outcome.SENT, D14, 7, exported(tmp_path), "a.jpg")
         assert (work.inputs_dir / "a.jpg").read_bytes() == b"original"
-        assert not any((work.root / "originais").rglob("*.jpg"))
-        assert image.exists() and work.sent_index() == {}
+        assert work.sent_index() == {} and not (work.root / "enviados" / "2026-11-14").exists()
+
+    def test_a_photo_that_cannot_leave_takes_its_copy_back(self, work, tmp_path, monkeypatch):
+        # Open in another program: the photo stays, and no image is filed for it
+        put(work.inputs_dir, "a.jpg", b"original")
+
+        def locked(self, _target):
+            raise PermissionError(f"{self.name} is open in another program")
+
+        monkeypatch.setattr(Path, "rename", locked)
+        with pytest.raises(OSError):
+            work.file_away(Outcome.SENT, D14, 7, exported(tmp_path), "a.jpg")
+        assert (work.inputs_dir / "a.jpg").read_bytes() == b"original"
+        assert work.sent_index() == {} and not (work.root / "enviados" / "2026-11-14").exists()
+
+    def test_a_cleanup_keeps_the_other_images_of_the_day(self, work, tmp_path, monkeypatch):
+        (work.root / "enviados" / "2026-11-14").mkdir(parents=True)
+        put(work.root / "enviados" / "2026-11-14", "6.jpg", b"sent before")
+        put(work.inputs_dir, "a.jpg")
+        monkeypatch.setattr(Path, "rename", lambda *_: (_ for _ in ()).throw(PermissionError("open")))
+        with pytest.raises(OSError):
+            work.file_away(Outcome.SENT, D14, 7, exported(tmp_path), "a.jpg")
+        assert work.sent_index() == {6: D14}
 
     def test_the_sent_folders_are_not_listed_as_photos(self, work, tmp_path):
         put(work.inputs_dir, "a.jpg")

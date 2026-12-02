@@ -83,19 +83,25 @@ class WorkFolder:
     def file_away(self, outcome: Outcome, day: date, nfe: int, image: Path, name: str) -> Path:
         """After the portal answered (R5): the image made for the send goes to enviados/ or ja-aprovadas/ under
         the delivery date as `<nfe>.jpg`, and the photo as it came to originais/ as `<nfe>__<name>`. Returns
-        where the image went. Only the outcomes that leave the folder are filed (D2)."""
+        where the image went. Only the outcomes that leave the folder are filed (D2).
+
+        All or nothing, and the person's photo never has to come back: the image is copied first (a copy cut
+        halfway is removed: it is the app's own file), then the photo is renamed into originais/, inside the same
+        folder and so on the same disk, which happens whole or not at all. If the photo cannot leave (open in
+        another program), the copy is removed. `image` itself stays for the caller's temporary folder."""
         if not outcome.moves:
             raise ValueError(f"{outcome.name} stays in the work folder")
+        source = self.inputs_dir / name
+        if not source.is_file():
+            raise FileNotFoundError(source)
         folder = self.sent_dir if outcome is Outcome.SENT else self.approved_dir
-        # The photo first: when it cannot leave (open in another program), nothing is filed and the error reaches
-        # the caller, instead of an image in enviados/ for a photo still in the review
-        original = _move_into(self.inputs_dir / name, self.originals_dir / day.isoformat() / f"{nfe}__{name}")
+        filed = _copy_into(image, folder / day.isoformat() / f"{nfe}.jpg")
         try:
-            return _move_into(image, folder / day.isoformat() / f"{nfe}.jpg")
+            _rename_into(source, self.originals_dir / day.isoformat() / f"{nfe}__{name}")
         except OSError:
-            # All or nothing: the photo goes back to the review, so it is never out of the folder unrecorded
-            shutil.move(str(original), str(self.inputs_dir / name))
+            _remove(filed)
             raise
+        return filed
 
     def sent_index(self) -> dict[int, date]:
         """Invoice → date of its folder, for the ones already in enviados/ or ja-aprovadas/ (R2). A folder that
@@ -120,9 +126,31 @@ class WorkFolder:
         return index
 
 
-def _move_into(source: Path, target: Path) -> Path:
-    """Moves `source` to `target`, creating its folder and never overwriting (`name (2).ext`)."""
+def _copy_into(source: Path, target: Path) -> Path:
+    """Copies `source` to `target`, creating its folder and never overwriting (`name (2).ext`). A copy that
+    fails leaves nothing behind."""
     target.parent.mkdir(parents=True, exist_ok=True)
     target = free_path(target)
-    shutil.move(str(source), str(target))
+    try:
+        shutil.copyfile(source, target)
+    except OSError:
+        _remove(target)
+        raise
     return target
+
+
+def _rename_into(source: Path, target: Path) -> Path:
+    """Renames `source` to `target` on the same disk, creating its folder and never overwriting."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target = free_path(target)
+    source.rename(target)
+    return target
+
+
+def _remove(path: Path) -> None:
+    """Removes a file the app wrote, and its dated folder once empty."""
+    path.unlink(missing_ok=True)
+    try:
+        path.parent.rmdir()
+    except OSError:
+        pass  # other files are in it
