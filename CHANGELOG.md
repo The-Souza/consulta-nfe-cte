@@ -4,6 +4,11 @@ Todas as mudanças relevantes do projeto ficam registradas aqui.
 
 O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/). As versões anteriores à 2.0.0 estão descritas nas [releases do GitHub](https://github.com/The-Souza/consulta-nfe-cte/releases).
 
+## [2.0.0-alpha.7] — em andamento
+
+### Corrigido
+- Upload: em janelas estreitas (a partir de 1000 px de largura), a conferência dá mais espaço ao painel da foto. A lista e o recorte da data ficam um pouco mais estreitos, e os campos NF-e e Data de entrega não são mais cortados. Em telas baixas, como a de um notebook 1366×768 com zoom de 125%, o modal "Comparar as duas" cabe inteiro na janela, com os botões lado a lado.
+
 ## [2.0.0-alpha.6] — 2026-12-02
 
 ### Adicionado
