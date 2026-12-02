@@ -12,6 +12,7 @@ import customtkinter as ctk
 import local_config
 from conference import progress
 from conference.batch import Batch, Chip, DuplicateUnresolved, MissingField, neighbors, reloaded, step_from
+from conference.compare import duplicate_notice
 from conference.folders import WorkFolder, snapshot
 from conference.dates import DateError, full, parse_date
 from conference.labels import (
@@ -24,12 +25,12 @@ from conference.labels import (
 )
 from conference.keys import Confirm, PickDate, Step, Undo, key_action
 from conference.lookup import apply_answer, system_notice, to_check
-from conference.names import shorten_middle
 from conference.nfe import NfeError, parse_nfe
 from conference.photo import Photo
 from ui import theme
 from ui.conference.batch_bar import BatchBar
 from ui.conference.bottom_bar import BottomBar
+from ui.conference.compare import CompareDialog
 from ui.conference.empty_state import EmptyState
 from ui.conference.photo_list import PhotoList
 from ui.conference.photo_fields import Field
@@ -66,8 +67,6 @@ _COPY_FAILED = "Não foi possível copiar as fotos para a pasta."
 _DISCARD_FAILED = (
     "Não foi possível mover a foto para descartadas. Feche o programa que está com ela aberta e tente de novo."
 )
-_DUPLICATE = "A NF-e {nfe} já está em outra foto ({other}). Provavelmente o motorista mandou duas vezes."
-_DUPLICATE_START = _DUPLICATE.split("{")[0]
 _SESSION_LOST = "Sessão expirada. Saia e entre de novo."  # as on the other screens
 # Modifier bits of a Tk key event on Windows: with them a key belongs to another shortcut, not the review's
 _CONTROL = 0x4
@@ -131,6 +130,7 @@ class ConferenceView(ctk.CTkFrame):
         self._result_notice: str | None = None  # the result of the last batch action, while it is shown
         self._current: str | None = None  # the photo open in the panel
         self._images: ImageWorker | None = None  # one per work folder, stopped when it changes or on leaving
+        self._compare: CompareDialog | None = None  # "Comparar as duas", while open (R19)
         make_topbar(self, "Upload de canhotos", user_name, on_logout, on_back=on_back)
         main = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
         main.pack(fill="both", expand=True, padx=20, pady=(18, theme.SPACE_LG))
@@ -151,7 +151,7 @@ class ConferenceView(ctk.CTkFrame):
         self.panel = PhotoPanel(
             self.content, on_previous=lambda: self._step(-1), on_next=lambda: self._step(1),
             on_nfe=self._commit_nfe, on_date=self._commit_date, on_pick_date=self._pick_date,
-            on_confirm=self._confirm_current, on_discard=self._discard_current,
+            on_confirm=self._confirm_current, on_discard=self._discard_current, on_compare=self._open_compare,
         )
         self.panel.pack(side="left", fill="both", expand=True, padx=(theme.SPACE_LG, 0))
         self.chips = FilterChips(
@@ -482,8 +482,6 @@ class ConferenceView(ctk.CTkFrame):
         if not applied and name != self._current:
             return  # a refused value keeps the photo open with its message, instead of being lost unseen
         another = name != self._current
-        if another and self.banner.visible and self.banner.text.startswith(_DUPLICATE_START):
-            self.banner.hide()  # it spoke of the photo left behind
         if another:
             self._hide_result()
             if self.panel.fields.focused_field() is not None:
@@ -522,7 +520,11 @@ class ConferenceView(ctk.CTkFrame):
         self.panel.show_photo(
             panel_title(photo), self._batch.status(photo.name), photo.name, position_label(at, len(shown)),
         )
-        self.panel.show_notice(system_notice(photo, checking=self._portal is not None))
+        # A duplicate is resolved first (R19): its notice takes the place of the portal's
+        other = self._batch.duplicate_of(photo.name)
+        duplicate = duplicate_notice(photo.nfe, other) if other is not None else None
+        self.panel.show_duplicate(duplicate)
+        self.panel.show_notice(None if duplicate else system_notice(photo, checking=self._portal is not None))
         self._show_fields(values=False)
 
     # ------------------------------------------------------------------
@@ -620,6 +622,8 @@ class ConferenceView(ctk.CTkFrame):
                 self._schedule_save()
         if name == self._current:
             self.panel.show_images(prepared)
+        if self._compare is not None and self._compare.shows(name):
+            self._compare.show_images(name, prepared)
 
     def _step(self, offset: int) -> None:
         """↑/↓ of the panel: the previous or next photo of the list as it is filtered."""
@@ -731,9 +735,7 @@ class ConferenceView(ctk.CTkFrame):
             self.panel.fields.focus_field(missing.field)
             return
         except DuplicateUnresolved:
-            photo = self._batch.photo(name)
-            other = next(n for n in self._batch.duplicates()[photo.nfe] if n != name)
-            self.banner.show(Tone.WARNING, _DUPLICATE.format(nfe=photo.nfe, other=shorten_middle(other, 40)))
+            self._open_compare()  # what has to be done before confirming it
             return
         self._schedule_save()
         self._render()
@@ -745,25 +747,9 @@ class ConferenceView(ctk.CTkFrame):
         """"Descartar foto" (R18): the file goes to descartadas/ (never overwriting), and what is typed in the
         fields goes with the photo, unapplied. Then the next pending one, or the next in the list."""
         name = self._current
-        if name is None or self._work is None:
-            return
-        try:
-            self._work.discard(name)
-        except FileNotFoundError:
-            if not self._work.inputs_dir.is_dir():
-                # The folder itself is gone for a moment (a network drive, a pen drive): the file was not moved
-                self.banner.show(Tone.WARNING, _DISCARD_FAILED)
-                return
-            # Only the file is gone from the folder: it leaves the list all the same
-        except OSError:
-            logger.warning("Could not move %s to the discarded folder", name, exc_info=True)
-            self.banner.show(Tone.WARNING, _DISCARD_FAILED)
+        if name is None or self._work is None or not self._move_to_discarded(name):
             return
         self._batch.discard(name)
-        self._checked.discard(name)
-        # This change of the folder is ours: no reload for it, also when a running load ends with its own listing
-        self._snapshot.pop(name, None)
-        self._load_snapshot.pop(name, None)
         self._schedule_save()
         shown = self._shown()
         following = self._batch.next_pending(name, shown) or step_from(shown, self._names(), name, 1) or (
@@ -773,8 +759,98 @@ class ConferenceView(ctk.CTkFrame):
             self._open_photo(following)
         self._render()
 
+    def _move_to_discarded(self, name: str) -> bool:
+        """Moves the file to descartadas/ (R18). False, with the notice, when it stayed in the folder."""
+        try:
+            self._work.discard(name)
+        except FileNotFoundError:
+            if not self._work.inputs_dir.is_dir():
+                # The folder itself is gone for a moment (a network drive, a pen drive): the file was not moved
+                self.banner.show(Tone.WARNING, _DISCARD_FAILED)
+                return False
+            # Only the file is gone from the folder: it leaves the list all the same
+        except OSError:
+            logger.warning("Could not move %s to the discarded folder", name, exc_info=True)
+            self.banner.show(Tone.WARNING, _DISCARD_FAILED)
+            return False
+        self._checked.discard(name)
+        # This change of the folder is ours: no reload for it, also when a running load ends with its own listing
+        self._snapshot.pop(name, None)
+        self._load_snapshot.pop(name, None)
+        return True
+
     def _names(self) -> list[str]:
         return [photo.name for photo in self._batch.all_photos()]
+
+    # ------------------------------------------------------------------
+    # COMPARE (R19)
+    # ------------------------------------------------------------------
+
+    def _open_compare(self) -> None:
+        """"Comparar as duas": the open photo and the first other one with its number. What is typed is applied
+        first, since the window shows the photos as they are and a new number may end the duplicate."""
+        name = self._current
+        if name is None or self._compare is not None or self._images is None:
+            return
+        if not self.panel.fields.commit_pending():
+            return
+        other = self._batch.duplicate_of(name)
+        if other is None:
+            return
+        photo = self._batch.photo(name)
+        photos = [("Esta foto", photo, self._batch.status(name)),
+                  ("Outra foto", self._batch.photo(other), self._batch.status(other))]
+        self._compare = CompareDialog(
+            self, photo.nfe, photos, on_keep=self._keep, on_wrong=self._wrong_number, on_close=self._close_compare,
+        )
+        for shown in (name, other):
+            self._images.prepare(*self._item(shown))
+
+    def _close_compare(self) -> None:
+        if self._compare is None:
+            return
+        dialog, self._compare = self._compare, None
+        dialog.destroy()
+        # The release of an Enter that opened the dialog went to it: one press here must confirm again
+        self._enter_held = False
+        if not self._destroyed:
+            # The dialog had the focus and is borderless: Windows does not give it back to the app window by itself
+            self.focus_force()
+
+    def _visible(self, name: str) -> bool:
+        return name in {photo.name for photo in self._batch.visible()}
+
+    def _keep(self, kept: str, dropped: str) -> None:
+        """"Ficar com esta": the other file goes to descartadas/ and its date and portal answer move over when
+        this one has none. The kept photo stays "A conferir", open in the panel."""
+        self._close_compare()
+        # A reload while the window was open may have changed either photo: then nothing is decided
+        if not (self._visible(kept) and self._visible(dropped)) or self._batch.duplicate_of(kept) is None or (
+                self._batch.photo(kept).nfe != self._batch.photo(dropped).nfe):
+            self._render()
+            return
+        if not self._move_to_discarded(dropped):
+            return
+        self._batch.keep(kept, dropped)
+        self._schedule_save()
+        if self._current == dropped:
+            self._current = None  # discarded: nothing typed in its fields is applied
+        self._open_photo(kept)
+        self._render()
+
+    def _wrong_number(self, name: str) -> None:
+        """"O número desta está errado": only this photo loses its number ("Não lida"), and the cursor goes to it."""
+        self._close_compare()
+        if not self._visible(name):
+            self._render()
+            return
+        self._batch.wrong_number(name)
+        self._schedule_save()
+        if name != self._current:
+            self._open_photo(name)
+        self._render()
+        self._show_fields(values=True, force=("nfe",))
+        self.panel.fields.focus_field("nfe")
 
     # ------------------------------------------------------------------
     # PORTAL (R14, R15)
@@ -786,8 +862,8 @@ class ConferenceView(ctk.CTkFrame):
 
     def _on_key(self, event) -> str | None:
         """↑/↓, 1–9 and Enter out of the fields; in a field only Enter (apply and confirm) and Esc (undo)."""
-        if self._destroyed or self._current is None:
-            return None
+        if self._destroyed or self._current is None or self._compare is not None:
+            return None  # with the compare window open, the review waits (it takes the keys once its grab is set)
         field = self.panel.fields.focused_field()
         modified = bool(event.state & (_CONTROL | _ALT))
         action = key_action(event.keysym, in_field=field is not None, modified=modified)
@@ -882,6 +958,7 @@ class ConferenceView(ctk.CTkFrame):
 
     def destroy(self) -> None:
         """Voltar, Sair or the old flow: the workers stop and what was reviewed is saved."""
+        self._close_compare()
         if self._current is not None:
             # A value typed but not applied is saved too; once _destroyed is set, a FocusOut during the teardown
             # does nothing. A refused one is lost: the screen is closing and there is nowhere to show it.

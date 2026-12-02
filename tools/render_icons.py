@@ -31,6 +31,7 @@ ICONS = [
     "folder",
     "funnel",
     "log-out",
+    "pen-line",
     "plus",
     "rotate-cw",
     "search",
