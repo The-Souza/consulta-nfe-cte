@@ -1,5 +1,6 @@
 import dataclasses
 import logging
+import math
 import threading
 from collections.abc import Sequence
 from datetime import date
@@ -88,9 +89,12 @@ def _prepared(root: Path) -> tuple[WorkFolder | None, str | None]:
     return work, None
 
 
+_HEADER_HEIGHT = 32  # the steps' row: the height of its buttons
+
+
 def _ghost_button(parent, icon: str, command: Callable[[], None], mono: bool = False) -> ctk.CTkButton:
     return ctk.CTkButton(
-        parent, text="", image=get_icon(icon, 15, theme.TEXT_MUTED), compound="left", width=0, height=32,
+        parent, text="", image=get_icon(icon, 15, theme.TEXT_MUTED), compound="left", width=0, height=_HEADER_HEIGHT,
         corner_radius=theme.RADIUS_INPUT, fg_color=theme.SURFACE, hover_color=theme.SURFACE_2, border_width=1,
         border_color=theme.BORDER, text_color=theme.TEXT, text_color_disabled=theme.TEXT_MUTED,
         font=theme.font(theme.FONT_SIZE_BODY, mono=mono), command=command,
@@ -185,13 +189,23 @@ class ConferenceView(ctk.CTkFrame):
         self._open(local_config.work_folder())
 
     def _build_header(self, main: ctk.CTkFrame) -> None:
-        row = ctk.CTkFrame(main, fg_color=theme.TRANSPARENT)
+        # At the height of the buttons from the start: they are packed only once a folder opens, and the row
+        # growing then redrew the steps one frame with their top border cut (R12 of the Etapa 7)
+        row = ctk.CTkFrame(main, fg_color=theme.TRANSPARENT, height=_HEADER_HEIGHT)
         row.pack(fill="x", pady=(0, 14))
+        row.pack_propagate(False)
         self.steps = Steps(row)
         self.steps.pack(side="left")
         # Packed only with a work folder (D2): the folder (clicking changes it) and "Adicionar fotos" (D3)
         self.btn_add = _ghost_button(row, "plus", self._add_photos)
         self.btn_add.configure(text="Adicionar fotos")
+        # Fixed at the width of "Adicionar fotos", which holds "Cancelar" too: CTk draws a button's new text a few
+        # frames before resizing it, and the swap after a read showed the two texts on top of each other
+        self.btn_add.update_idletasks()
+        self.btn_add.configure(
+            # Rounded up: rounded down, CTk scales it back to a canvas a pixel narrower than the text at 150%
+            width=math.ceil(self.btn_add.winfo_reqwidth() / ctk.ScalingTracker.get_widget_scaling(self.btn_add)),
+        )
         self.btn_folder = _ghost_button(row, "folder", self._pick_folder, mono=True)
 
     # ------------------------------------------------------------------
