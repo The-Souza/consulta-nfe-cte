@@ -57,6 +57,7 @@ class CompareDialog:
         self._on_close = on_close
         self._views: dict[str, ImageView] = {}
         self._sides: list[tuple[ctk.CTkFrame, ctk.CTkButton, ctk.CTkButton]] = []
+        self._hints: list[ctk.CTkLabel] = []
         self._compact: bool | None = None
         self._wrap_width: int | None = None
 
@@ -102,10 +103,12 @@ class CompareDialog:
         # CTkToplevel.geometry scales the size by the Windows zoom, not the position
         scaling = ctk.ScalingTracker.get_window_scaling(top)
         window_width, window_height = round(width / scaling), round(height / scaling)
-        margin = _MARGIN if window_height - 2 * _MARGIN >= _COMPACT_BELOW else _COMPACT_MARGIN
+        # One decision for the margin and the layout, or they would switch at two different heights
+        compact = window_height - 2 * _MARGIN < _COMPACT_BELOW
+        margin = _COMPACT_MARGIN if compact else _MARGIN
         dialog_height = min(_MAX_HEIGHT, window_height - 2 * margin)
         dialog_width = min(_WIDTH, window_width - 2 * margin)
-        self._set_compact(dialog_height < _COMPACT_BELOW)
+        self._set_compact(compact)
         self._set_wrap(dialog_width)
         left = x + max((width - round(dialog_width * scaling)) // 2, 0)
         upper = y + max((height - round(dialog_height * scaling)) // 2, 0)
@@ -116,8 +119,11 @@ class CompareDialog:
         if compact == self._compact:
             return
         self._compact = compact
+        side_width = _COMPACT_SIDE_WIDTH if compact else _SIDE_WIDTH
+        for label in self._hints:
+            label.configure(wraplength=side_width)
         for side, keep, wrong in self._sides:
-            side.configure(width=_COMPACT_SIDE_WIDTH if compact else _SIDE_WIDTH)
+            side.configure(width=side_width)
             keep.pack_forget()
             wrong.pack_forget()
             if compact:
@@ -278,8 +284,10 @@ class CompareDialog:
         line("Data: ", full(photo.date) if photo.date is not None else "sem data ainda", mono=photo.date is not None)
         hint = hint_label(photo.name)
         if hint:
-            ctk.CTkLabel(side, text=hint, height=16, anchor="w", justify="left", wraplength=_SIDE_WIDTH,
-                         text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM)).pack(anchor="w", pady=(0, 6))
+            label = ctk.CTkLabel(side, text=hint, height=16, anchor="w", justify="left", wraplength=_SIDE_WIDTH,
+                                 text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM))
+            label.pack(anchor="w", pady=(0, 6))
+            self._hints.append(label)  # wraps at the side column's width, which `_set_compact` changes
         text, tone = sharpness_label(photo, other)
         line("Nitidez: ", text, theme.TEXT_MUTED if tone is Tone.NEUTRAL else theme.STATUS[tone.value][0])
 

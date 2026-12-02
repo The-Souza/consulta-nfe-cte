@@ -15,6 +15,8 @@ from ui.workers.images import Prepared
 _DATE_BOX_WIDTH = 236
 _DATE_BOX_HEIGHT = 104
 _NARROW_DATE_BOX_WIDTH = 170
+_DATE_CAPTION = "Data escrita no canhoto (recorte)"
+_NARROW_DATE_CAPTION = "Data no canhoto (recorte)"
 _FIELDS_GAP = 14  # between the date crop and the fields
 _FIELDS_MIN_WIDTH = 300  # NF-e and date side by side without cutting the values nor their origins
 _EMPTY = "Selecione uma foto na lista."
@@ -148,13 +150,16 @@ class PhotoPanel(ctk.CTkFrame):
         if narrow != self._narrow:
             self._narrow = narrow
             self._date.configure(width=_NARROW_DATE_BOX_WIDTH if narrow else _DATE_BOX_WIDTH)
+            # The caption is wider than the narrow crop and would hold the column at its width
+            self._date_caption.configure(text=_NARROW_DATE_CAPTION if narrow else _DATE_CAPTION)
 
     def _build_date(self, parent) -> None:
         box = ctk.CTkFrame(parent, fg_color=theme.TRANSPARENT)
         box.pack(side="left", anchor="n")
-        ctk.CTkLabel(
-            box, text="Data escrita no canhoto (recorte)", text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM),
-        ).pack(anchor="w")
+        self._date_caption = ctk.CTkLabel(
+            box, text=_DATE_CAPTION, text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM),
+        )
+        self._date_caption.pack(anchor="w")
         self._date = ImageView(
             box, bg=theme.INPUT_BG, width=_DATE_BOX_WIDTH, height=_DATE_BOX_HEIGHT, corner_radius=theme.RADIUS_INPUT,
             border_width=2, border_color=theme.STATUS["warning"][0],
