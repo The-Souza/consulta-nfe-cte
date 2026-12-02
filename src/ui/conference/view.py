@@ -88,9 +88,12 @@ def _prepared(root: Path) -> tuple[WorkFolder | None, str | None]:
     return work, None
 
 
+_HEADER_HEIGHT = 32  # the steps' row: the height of its buttons
+
+
 def _ghost_button(parent, icon: str, command: Callable[[], None], mono: bool = False) -> ctk.CTkButton:
     return ctk.CTkButton(
-        parent, text="", image=get_icon(icon, 15, theme.TEXT_MUTED), compound="left", width=0, height=32,
+        parent, text="", image=get_icon(icon, 15, theme.TEXT_MUTED), compound="left", width=0, height=_HEADER_HEIGHT,
         corner_radius=theme.RADIUS_INPUT, fg_color=theme.SURFACE, hover_color=theme.SURFACE_2, border_width=1,
         border_color=theme.BORDER, text_color=theme.TEXT, text_color_disabled=theme.TEXT_MUTED,
         font=theme.font(theme.FONT_SIZE_BODY, mono=mono), command=command,
@@ -185,8 +188,11 @@ class ConferenceView(ctk.CTkFrame):
         self._open(local_config.work_folder())
 
     def _build_header(self, main: ctk.CTkFrame) -> None:
-        row = ctk.CTkFrame(main, fg_color=theme.TRANSPARENT)
+        # At the height of the buttons from the start: they are packed only once a folder opens, and the row
+        # growing then redrew the steps one frame with their top border cut (R12 of the Etapa 7)
+        row = ctk.CTkFrame(main, fg_color=theme.TRANSPARENT, height=_HEADER_HEIGHT)
         row.pack(fill="x", pady=(0, 14))
+        row.pack_propagate(False)
         self.steps = Steps(row)
         self.steps.pack(side="left")
         # Packed only with a work folder (D2): the folder (clicking changes it) and "Adicionar fotos" (D3)
