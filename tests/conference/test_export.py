@@ -69,6 +69,21 @@ def test_a_name_with_accents(tmp_path, out):
     assert size_of(export_image(photo(tmp_path / "canhoto série.jpg", 500, 400), out)) == (500, 400)
 
 
+def test_two_photos_with_the_same_name_do_not_overwrite(tmp_path, out):
+    first = export_image(photo(tmp_path / "a.jpg", 500, 400), out)
+    second = export_image(photo(tmp_path / "a.png", 300, 200), out)
+    assert first != second and size_of(first) == (500, 400) and size_of(second) == (300, 200)
+
+
+def test_an_opencv_failure_is_an_export_failure(tmp_path, out, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise cv2.error("encoder")
+
+    monkeypatch.setattr("conference.export.cv2.imencode", broken)
+    with pytest.raises(ExportFailed):
+        export_image(photo(tmp_path / "a.jpg", 500, 400), out)
+
+
 def test_a_photo_that_does_not_open(tmp_path, out):
     broken = tmp_path / "a.jpg"
     broken.write_bytes(b"not an image")

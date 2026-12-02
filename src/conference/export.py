@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from image_pipeline.pipeline import process
+from utils.files import free_path
 
 MAX_SIDE = 2000
 QUALITY = 85
@@ -22,11 +23,13 @@ def export_image(path: Path, folder: Path) -> Path:
     result = process(path, use_ocr=False)
     if result.upright is None:
         raise ExportFailed(result.error or "A foto não abriu.")
-    image = _reduced(result.upright)
-    ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, QUALITY])
+    try:
+        ok, encoded = cv2.imencode(".jpg", _reduced(result.upright), [cv2.IMWRITE_JPEG_QUALITY, QUALITY])
+    except cv2.error as error:  # one odd photo must not stop the whole send
+        raise ExportFailed(f"Não foi possível gravar a imagem: {error}") from error
     if not ok:
         raise ExportFailed("Não foi possível gravar a imagem.")
-    target = folder / f"{path.stem}.jpg"
+    target = free_path(folder / f"{path.stem}.jpg")  # a.jpg and a.png share the name
     try:
         encoded.tofile(str(target))  # cv2.imwrite fails on Windows paths with accents
     except OSError as error:

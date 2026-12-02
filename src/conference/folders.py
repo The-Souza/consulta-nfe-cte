@@ -19,6 +19,7 @@ SENT_FOLDER = "enviados"
 APPROVED_FOLDER = "ja-aprovadas"
 ORIGINALS_FOLDER = "originais"
 PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png")
+_DAY_FOLDER = re.compile(r"\d{4}-\d{2}-\d{2}")
 _FILED_NAME = re.compile(r"(\d+)(?: \(\d+\))?\.jpg", re.IGNORECASE)  # 4406821.jpg, or 4406821 (2).jpg
 
 
@@ -86,9 +87,10 @@ class WorkFolder:
         if not outcome.moves:
             raise ValueError(f"{outcome.name} stays in the work folder")
         folder = self.sent_dir if outcome is Outcome.SENT else self.approved_dir
-        filed = _move_into(image, folder / day.isoformat() / f"{nfe}.jpg")
+        # The photo first: when it cannot leave (open in another program), nothing is filed and the error reaches
+        # the caller, instead of an image in enviados/ for a photo still in the review
         _move_into(self.inputs_dir / name, self.originals_dir / day.isoformat() / f"{nfe}__{name}")
-        return filed
+        return _move_into(image, folder / day.isoformat() / f"{nfe}.jpg")
 
     def sent_index(self) -> dict[int, date]:
         """Invoice → date of its folder, for the ones already in enviados/ or ja-aprovadas/ (R2). A folder that
@@ -98,11 +100,12 @@ class WorkFolder:
             if not folder.is_dir():
                 continue
             for day_dir in folder.iterdir():
+                # Only the AAAA-MM-DD the app writes: fromisoformat alone also takes 20261114 and 2026-W46-6
+                if not _DAY_FOLDER.fullmatch(day_dir.name) or not day_dir.is_dir():
+                    continue
                 try:
                     day = date.fromisoformat(day_dir.name)
                 except ValueError:
-                    continue
-                if not day_dir.is_dir():
                     continue
                 for path in day_dir.iterdir():
                     match = _FILED_NAME.fullmatch(path.name)

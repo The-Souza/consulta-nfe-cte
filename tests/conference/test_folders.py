@@ -183,6 +183,14 @@ class TestFileAway:
             work.file_away(outcome, D14, 7, exported(tmp_path), "a.jpg")
         assert (work.inputs_dir / "a.jpg").exists()
 
+    def test_a_photo_that_cannot_leave_files_nothing(self, work, tmp_path):
+        # Open in another program, or already gone: the image is not filed for a photo still in the review
+        image = exported(tmp_path)
+        with pytest.raises(OSError):
+            work.file_away(Outcome.SENT, D14, 7, image, "gone.jpg")
+        assert image.exists()
+        assert work.sent_index() == {}
+
     def test_the_sent_folders_are_not_listed_as_photos(self, work, tmp_path):
         put(work.inputs_dir, "a.jpg")
         put(work.inputs_dir, "b.jpg")
@@ -214,4 +222,7 @@ class TestSentIndex:
         put(work.root / "enviados" / "2026-11-14", "notas.txt")
         put(work.root / "enviados" / "2026-11-14", "foto.jpg")
         put(work.root / "enviados", "solto.jpg")
+        for name in ("20261114", "2026-W46-6"):  # dates to fromisoformat, never written by the app
+            (work.root / "enviados" / name).mkdir()
+            put(work.root / "enviados" / name, "8.jpg")
         assert work.sent_index() == {}
