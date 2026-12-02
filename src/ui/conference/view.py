@@ -198,6 +198,12 @@ class ConferenceView(ctk.CTkFrame):
         # Packed only with a work folder (D2): the folder (clicking changes it) and "Adicionar fotos" (D3)
         self.btn_add = _ghost_button(row, "plus", self._add_photos)
         self.btn_add.configure(text="Adicionar fotos")
+        # Fixed at the width of "Adicionar fotos", which holds "Cancelar" too: CTk draws a button's new text a few
+        # frames before resizing it, and the swap after a read showed the two texts on top of each other
+        self.btn_add.update_idletasks()
+        self.btn_add.configure(
+            width=round(self.btn_add.winfo_reqwidth() / ctk.ScalingTracker.get_widget_scaling(self.btn_add)),
+        )
         self.btn_folder = _ghost_button(row, "folder", self._pick_folder, mono=True)
 
     # ------------------------------------------------------------------
