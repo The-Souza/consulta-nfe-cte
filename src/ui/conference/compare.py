@@ -60,15 +60,25 @@ class CompareDialog:
         self._dialog = ctk.CTkToplevel(self._top, fg_color=theme.SURFACE)
         self._dialog.withdraw()
         self._dialog.overrideredirect(True)
-        self._dialog.transient(self._top)
+        # Owned by the backdrop, so Windows always keeps it above: a click on the dark area must not raise the
+        # backdrop over the dialog
+        self._dialog.transient(self._backdrop)
         self._dialog.bind("<Escape>", lambda _event: self.close())
+        # Alt+F4 must not close one window alone and leave the dark backdrop locking the app: it is "Decidir depois"
+        for window in (self._dialog, self._backdrop):
+            window.protocol("WM_DELETE_WINDOW", self.close)
+        # A click on the dark area activates the backdrop and takes the focus there: it goes back to the dialog,
+        # and an Esc that still lands on the backdrop closes it all the same
+        self._backdrop.bind("<Escape>", lambda _event: self.close())
+        for sequence in ("<Button>", "<FocusIn>"):
+            self._backdrop.bind(sequence, lambda _event: self._dialog.focus_force())
         self._build(nfe, photos, on_keep, on_wrong)
 
         self._place()
         self._backdrop.deiconify()
         self._dialog.deiconify()
         round_corners(self._dialog, theme.BORDER_INPUT)
-        self._dialog.lift(self._backdrop)
+        self._dialog.lift()
         # The app window's own changes only: its widgets' <Configure> reach this binding too
         self._follow = self._top.bind(
             "<Configure>", lambda event: self._place() if event.widget is self._top else None, add="+",
@@ -228,6 +238,10 @@ class CompareDialog:
         ).pack(anchor="w", ipadx=2)
 
     # ------------------------------------------------------------------
+
+    @property
+    def names(self) -> list[str]:
+        return list(self._views)
 
     def shows(self, name: str) -> bool:
         return name in self._views

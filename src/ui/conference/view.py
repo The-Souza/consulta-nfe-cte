@@ -405,6 +405,8 @@ class ConferenceView(ctk.CTkFrame):
             self._images.forget(photo.name)  # read just now: new or changed content, older images are stale
             if photo.name == self._current:
                 self._refresh_open_photo()
+            elif self._compare is not None and self._compare.shows(photo.name):
+                self._prepare_compare()  # its images were just forgotten: the dialog asks for the new ones
         self.btn_folder.configure(text=self._folder_label(f"lendo {done} de {total}"))
         self._schedule_save()
         if self._render_job is None:  # at most every 250 ms while photos arrive
@@ -508,6 +510,7 @@ class ConferenceView(ctk.CTkFrame):
         if kept is None:
             self.panel.show_loading()
         self._images.focus(self._item(name), [self._item(other) for other in neighbors(shown, name)])
+        self._prepare_compare()  # focus() cleared the queue, with the dialog's photos
 
     def _item(self, name: str) -> tuple[str, Path, tuple[int, int] | None]:
         return name, self._work.inputs_dir / name, self._batch.photo(name).date_box
@@ -803,11 +806,20 @@ class ConferenceView(ctk.CTkFrame):
         self._compare = CompareDialog(
             self, photo.nfe, photos, on_keep=self._keep, on_wrong=self._wrong_number, on_close=self._close_compare,
         )
-        for shown in (name, other):
-            self._images.prepare(*self._item(shown))
+        self._prepare_compare()
+
+    def _prepare_compare(self) -> None:
+        """Asks for the dialog's photos. Again whenever the image queue was cleared (another photo opened in the
+        panel) or a photo of it was read again during a load, or its card would wait forever."""
+        if self._compare is None or self._images is None:
+            return
+        for name in self._compare.names:
+            if self._visible(name):
+                self._images.prepare(*self._item(name))
 
     def _close_compare(self, back: bool = True) -> None:
-        """`back`: the review goes on behind it (not when the screen itself is leaving)."""
+        """`back`: the review goes on behind it (not when the screen itself is leaving, nor before a choice is
+        applied: the choice comes first, then _back_from_compare)."""
         if self._compare is None:
             return
         dialog, self._compare = self._compare, None
@@ -815,19 +827,26 @@ class ConferenceView(ctk.CTkFrame):
         # The release of an Enter that opened the dialog went to it: one press here must confirm again
         self._enter_held = False
         if back:
-            # The dialog had the focus and is borderless: Windows does not give it back to the app window by itself
-            self.focus_force()
-            # Leaving the app while the dialog was open did not mark the window as away: photos dropped in the
-            # folder meanwhile would wait for the next focus change
-            self._reload_if_changed()
+            self._back_from_compare()
+
+    def _back_from_compare(self) -> None:
+        # The dialog had the focus and is borderless: Windows does not give it back to the app window by itself
+        self.focus_force()
+        # Leaving the app while the dialog was open did not mark the window as away: photos dropped in the folder
+        # meanwhile would wait for the next focus change. After the choice, so a reload copies the photos with it.
+        self._reload_if_changed()
 
     def _visible(self, name: str) -> bool:
         return name in {photo.name for photo in self._batch.visible()}
 
     def _keep(self, kept: str, dropped: str) -> None:
+        self._close_compare(back=False)
+        self._apply_keep(kept, dropped)
+        self._back_from_compare()
+
+    def _apply_keep(self, kept: str, dropped: str) -> None:
         """"Ficar com esta": the other file goes to descartadas/ and its date and portal answer move over when
         this one has none. The kept photo stays "A conferir", open in the panel."""
-        self._close_compare()
         # A reload while the window was open may have changed either photo: then nothing is decided
         if not (self._visible(kept) and self._visible(dropped)) or self._batch.duplicate_of(kept) is None or (
                 self._batch.photo(kept).nfe != self._batch.photo(dropped).nfe):
@@ -844,9 +863,10 @@ class ConferenceView(ctk.CTkFrame):
 
     def _wrong_number(self, name: str) -> None:
         """"O número desta está errado": only this photo loses its number ("Não lida"), and the cursor goes to it."""
-        self._close_compare()
+        self._close_compare(back=False)
         if not self._visible(name):
             self._render()
+            self._back_from_compare()
             return
         self._batch.wrong_number(name)
         self._schedule_save()
@@ -854,6 +874,7 @@ class ConferenceView(ctk.CTkFrame):
             self._open_photo(name)
         self._render()
         self._show_fields(values=True, force=("nfe",))
+        self._back_from_compare()
         self.panel.fields.focus_field("nfe")
 
     # ------------------------------------------------------------------
