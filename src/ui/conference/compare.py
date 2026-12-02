@@ -205,7 +205,24 @@ class CompareDialog:
 
     def _build_side(self, side, photo: Photo, other: Photo, best: bool,
                     on_keep: Callable[[], None], on_wrong: Callable[[], None]) -> None:
-        """Data, when it was received and the sharpness, 6 px apart, then the two choices, as in the design."""
+        """Data, when it was received and the sharpness, 6 px apart, as in the design, and the two choices at the
+        bottom, level with the foot of the photo. Packed first, so a short card cuts the texts, never the buttons."""
+        soft = theme.STATUS["connection"][0]
+        ctk.CTkButton(
+            side, text="O número desta está errado", image=get_icon("pen-line", 13, soft), compound="left",
+            width=0, height=30, corner_radius=theme.RADIUS_INPUT, fg_color=theme.TRANSPARENT,
+            hover_color=theme.SURFACE_2, border_width=1, border_color=theme.BANNER["connection"][1],
+            text_color=soft, font=theme.font(theme.FONT_SIZE_SM), command=on_wrong,
+        ).pack(side="bottom", anchor="w", ipadx=2)
+        ctk.CTkButton(
+            side, text="Ficar com esta", width=0, height=34, corner_radius=theme.RADIUS_INPUT,
+            fg_color=theme.PRIMARY if best else theme.TRANSPARENT,
+            hover_color=theme.PRIMARY_HOVER if best else theme.SURFACE_2,
+            border_width=0 if best else 1, border_color=theme.BORDER_INPUT,
+            text_color=theme.TEXT_ON_PRIMARY if best else theme.TEXT, font=theme.font(theme.FONT_SIZE_BODY),
+            command=on_keep,
+        ).pack(side="bottom", anchor="w", pady=(0, 6), ipadx=6)
+
         def line(label: str, value: str, color: str = theme.TEXT, mono: bool = False) -> None:
             row = ctk.CTkFrame(side, fg_color=theme.TRANSPARENT)
             row.pack(anchor="w", pady=(0, 6))
@@ -221,21 +238,6 @@ class CompareDialog:
                          text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM)).pack(anchor="w", pady=(0, 6))
         text, tone = sharpness_label(photo, other)
         line("Nitidez: ", text, theme.TEXT_MUTED if tone is Tone.NEUTRAL else theme.STATUS[tone.value][0])
-        ctk.CTkButton(
-            side, text="Ficar com esta", width=0, height=34, corner_radius=theme.RADIUS_INPUT,
-            fg_color=theme.PRIMARY if best else theme.TRANSPARENT,
-            hover_color=theme.PRIMARY_HOVER if best else theme.SURFACE_2,
-            border_width=0 if best else 1, border_color=theme.BORDER_INPUT,
-            text_color=theme.TEXT_ON_PRIMARY if best else theme.TEXT, font=theme.font(theme.FONT_SIZE_BODY),
-            command=on_keep,
-        ).pack(anchor="w", pady=(4, 6), ipadx=6)
-        soft = theme.STATUS["connection"][0]
-        ctk.CTkButton(
-            side, text="O número desta está errado", image=get_icon("pen-line", 13, soft), compound="left",
-            width=0, height=30, corner_radius=theme.RADIUS_INPUT, fg_color=theme.TRANSPARENT,
-            hover_color=theme.SURFACE_2, border_width=1, border_color=theme.BANNER["connection"][1],
-            text_color=soft, font=theme.font(theme.FONT_SIZE_SM), command=on_wrong,
-        ).pack(anchor="w", ipadx=2)
 
     # ------------------------------------------------------------------
 
