@@ -1,3 +1,4 @@
+import shutil
 from datetime import date
 from pathlib import Path
 
@@ -190,6 +191,23 @@ class TestFileAway:
             work.file_away(Outcome.SENT, D14, 7, image, "gone.jpg")
         assert image.exists()
         assert work.sent_index() == {}
+
+    def test_an_image_that_cannot_be_filed_brings_the_photo_back(self, work, tmp_path, monkeypatch):
+        put(work.inputs_dir, "a.jpg", b"original")
+        image = exported(tmp_path)
+        real_move = shutil.move
+
+        def move(source, target):
+            if str(source) == str(image):
+                raise PermissionError("locked by the antivirus")
+            return real_move(source, target)
+
+        monkeypatch.setattr("conference.folders.shutil.move", move)
+        with pytest.raises(OSError):
+            work.file_away(Outcome.SENT, D14, 7, image, "a.jpg")
+        assert (work.inputs_dir / "a.jpg").read_bytes() == b"original"
+        assert not any((work.root / "originais").rglob("*.jpg"))
+        assert image.exists() and work.sent_index() == {}
 
     def test_the_sent_folders_are_not_listed_as_photos(self, work, tmp_path):
         put(work.inputs_dir, "a.jpg")

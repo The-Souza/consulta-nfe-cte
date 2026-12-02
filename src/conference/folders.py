@@ -89,8 +89,13 @@ class WorkFolder:
         folder = self.sent_dir if outcome is Outcome.SENT else self.approved_dir
         # The photo first: when it cannot leave (open in another program), nothing is filed and the error reaches
         # the caller, instead of an image in enviados/ for a photo still in the review
-        _move_into(self.inputs_dir / name, self.originals_dir / day.isoformat() / f"{nfe}__{name}")
-        return _move_into(image, folder / day.isoformat() / f"{nfe}.jpg")
+        original = _move_into(self.inputs_dir / name, self.originals_dir / day.isoformat() / f"{nfe}__{name}")
+        try:
+            return _move_into(image, folder / day.isoformat() / f"{nfe}.jpg")
+        except OSError:
+            # All or nothing: the photo goes back to the review, so it is never out of the folder unrecorded
+            shutil.move(str(original), str(self.inputs_dir / name))
+            raise
 
     def sent_index(self) -> dict[int, date]:
         """Invoice → date of its folder, for the ones already in enviados/ or ja-aprovadas/ (R2). A folder that
