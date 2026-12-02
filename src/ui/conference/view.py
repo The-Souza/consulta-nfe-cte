@@ -806,16 +806,20 @@ class ConferenceView(ctk.CTkFrame):
         for shown in (name, other):
             self._images.prepare(*self._item(shown))
 
-    def _close_compare(self) -> None:
+    def _close_compare(self, back: bool = True) -> None:
+        """`back`: the review goes on behind it (not when the screen itself is leaving)."""
         if self._compare is None:
             return
         dialog, self._compare = self._compare, None
         dialog.destroy()
         # The release of an Enter that opened the dialog went to it: one press here must confirm again
         self._enter_held = False
-        if not self._destroyed:
+        if back:
             # The dialog had the focus and is borderless: Windows does not give it back to the app window by itself
             self.focus_force()
+            # Leaving the app while the dialog was open did not mark the window as away: photos dropped in the
+            # folder meanwhile would wait for the next focus change
+            self._reload_if_changed()
 
     def _visible(self, name: str) -> bool:
         return name in {photo.name for photo in self._batch.visible()}
@@ -958,7 +962,7 @@ class ConferenceView(ctk.CTkFrame):
 
     def destroy(self) -> None:
         """Voltar, Sair or the old flow: the workers stop and what was reviewed is saved."""
-        self._close_compare()
+        self._close_compare(back=False)
         if self._current is not None:
             # A value typed but not applied is saved too; once _destroyed is set, a FocusOut during the teardown
             # does nothing. A refused one is lost: the screen is closing and there is nowhere to show it.
