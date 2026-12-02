@@ -20,10 +20,16 @@ from utils.status import Tone
 
 _WIDTH = 860
 _MAX_HEIGHT = 780
-_MIN_HEIGHT = 560
+# Below this the dialog is compact: smaller margin, wider side column and the two choices side by side, so the
+# photos shrink and the buttons never leave the window (1366×768 laptop at 125%: about 550 px)
+_COMPACT_BELOW = 560
 _MARGIN = 24  # between the dialog and the edges of the app window
+_COMPACT_MARGIN = 12
 _BACKDROP_ALPHA = 0.65
 _SIDE_WIDTH = 260
+_COMPACT_SIDE_WIDTH = 360
+_CLOSE_ROOM = 60  # the X beside the intro
+_FOOTER_ROOM = 170  # "Decidir depois" beside the footer text
 _CARD_BG = theme.BG
 _LOADING = "Preparando a foto…"
 _INTRO = (
@@ -50,6 +56,10 @@ class CompareDialog:
         self._top = parent.winfo_toplevel()
         self._on_close = on_close
         self._views: dict[str, ImageView] = {}
+        self._sides: list[tuple[ctk.CTkFrame, ctk.CTkButton, ctk.CTkButton]] = []
+        self._hints: list[ctk.CTkLabel] = []
+        self._compact: bool | None = None
+        self._wrap_width: int | None = None
 
         self._backdrop = tkinter.Toplevel(self._top, bg=theme.BACKDROP, bd=0, highlightthickness=0)
         self._backdrop.withdraw()
@@ -86,17 +96,51 @@ class CompareDialog:
         self._grab()
 
     def _place(self) -> None:
-        """Over the app window: the backdrop covers it, the dialog is centered and no taller than it."""
+        """Over the app window: the backdrop covers it, the dialog is centered and never larger than it."""
         top = self._top
         x, y, width, height = top.winfo_rootx(), top.winfo_rooty(), top.winfo_width(), top.winfo_height()
         self._backdrop.geometry(f"{width}x{height}+{x}+{y}")
         # CTkToplevel.geometry scales the size by the Windows zoom, not the position
         scaling = ctk.ScalingTracker.get_window_scaling(top)
-        dialog_height = min(_MAX_HEIGHT, max(round(height / scaling) - 2 * _MARGIN, _MIN_HEIGHT))
-        dialog_width = min(_WIDTH, max(round(width / scaling) - 2 * _MARGIN, 600))
+        window_width, window_height = round(width / scaling), round(height / scaling)
+        # One decision for the margin and the layout, or they would switch at two different heights
+        compact = window_height - 2 * _MARGIN < _COMPACT_BELOW
+        margin = _COMPACT_MARGIN if compact else _MARGIN
+        dialog_height = min(_MAX_HEIGHT, window_height - 2 * margin)
+        dialog_width = min(_WIDTH, window_width - 2 * margin)
+        self._set_compact(compact)
+        self._set_wrap(dialog_width)
         left = x + max((width - round(dialog_width * scaling)) // 2, 0)
         upper = y + max((height - round(dialog_height * scaling)) // 2, 0)
         self._dialog.geometry(f"{dialog_width}x{dialog_height}+{left}+{upper}")
+
+    def _set_compact(self, compact: bool) -> None:
+        """The two choices one above the other at the foot of the side column, or side by side in a wider one."""
+        if compact == self._compact:
+            return
+        self._compact = compact
+        side_width = _COMPACT_SIDE_WIDTH if compact else _SIDE_WIDTH
+        for label in self._hints:
+            label.configure(wraplength=side_width)
+        for side, keep, wrong in self._sides:
+            side.configure(width=side_width)
+            keep.pack_forget()
+            wrong.pack_forget()
+            if compact:
+                keep.pack(side="left", ipadx=6)
+                wrong.pack(side="left", padx=(theme.SPACE_SM, 0), ipadx=2)
+            else:
+                wrong.pack(side="bottom", anchor="w", ipadx=2)
+                keep.pack(side="bottom", anchor="w", pady=(0, 6), ipadx=6)
+
+    def _set_wrap(self, dialog_width: int) -> None:
+        """The intro and the footer wrap at the dialog's real width, not a fixed one."""
+        if dialog_width == self._wrap_width:
+            return
+        self._wrap_width = dialog_width
+        inner = dialog_width - 2 * theme.SPACE_XL
+        self._intro.configure(wraplength=inner - _CLOSE_ROOM)
+        self._footer.configure(wraplength=inner - _FOOTER_ROOM)
 
     def _grab(self) -> None:
         """A borderless window takes the keys (Esc) only when given the focus, and the grab only once shown."""
@@ -150,10 +194,11 @@ class CompareDialog:
                      font=theme.font(17, "bold")).pack(side="left")
         ctk.CTkLabel(title, text=str(nfe), height=22, text_color=theme.TEXT,
                      font=theme.font(17, "bold", mono=True)).pack(side="left")
-        ctk.CTkLabel(
-            texts, text=_INTRO, anchor="w", justify="left", wraplength=_WIDTH - 2 * theme.SPACE_XL - 60,
-            text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_BODY),
-        ).pack(anchor="w", pady=(theme.SPACE_XS, 0))
+        self._intro = ctk.CTkLabel(
+            texts, text=_INTRO, anchor="w", justify="left", text_color=theme.TEXT_MUTED,
+            font=theme.font(theme.FONT_SIZE_BODY),
+        )
+        self._intro.pack(anchor="w", pady=(theme.SPACE_XS, 0))
 
     def _build_footer(self, parent) -> None:
         row = ctk.CTkFrame(parent, fg_color=theme.TRANSPARENT)
@@ -163,10 +208,11 @@ class CompareDialog:
             fg_color=theme.TRANSPARENT, hover_color=theme.SURFACE_2, border_width=1, border_color=theme.BORDER_INPUT,
             text_color=theme.TEXT, font=theme.font(theme.FONT_SIZE_INPUT), command=self.close,
         ).pack(side="right")
-        ctk.CTkLabel(
-            row, text=_FOOTER, anchor="w", justify="left", wraplength=560, text_color=theme.TEXT_MUTED,
+        self._footer = ctk.CTkLabel(
+            row, text=_FOOTER, anchor="w", justify="left", text_color=theme.TEXT_MUTED,
             font=theme.font(theme.FONT_SIZE_SM),
-        ).pack(side="left")
+        )
+        self._footer.pack(side="left")
 
     def _build_card(self, card, role: str, photo: Photo, status: Status, other: Photo, best: bool,
                     on_keep: Callable[[], None], on_wrong: Callable[[], None]) -> None:
@@ -206,22 +252,26 @@ class CompareDialog:
     def _build_side(self, side, photo: Photo, other: Photo, best: bool,
                     on_keep: Callable[[], None], on_wrong: Callable[[], None]) -> None:
         """Data, when it was received and the sharpness, 6 px apart, as in the design, and the two choices at the
-        bottom, level with the foot of the photo. Packed first, so a short card cuts the texts, never the buttons."""
+        bottom, level with the foot of the photo (placed by `_set_compact`). Packed first, so a short card cuts
+        the texts, never the buttons."""
+        buttons = ctk.CTkFrame(side, fg_color=theme.TRANSPARENT)
+        buttons.pack(side="bottom", fill="x")
         soft = theme.STATUS["connection"][0]
-        ctk.CTkButton(
-            side, text="O número desta está errado", image=get_icon("pen-line", 13, soft), compound="left",
+        wrong = ctk.CTkButton(
+            buttons, text="O número desta está errado", image=get_icon("pen-line", 13, soft), compound="left",
             width=0, height=30, corner_radius=theme.RADIUS_INPUT, fg_color=theme.TRANSPARENT,
             hover_color=theme.SURFACE_2, border_width=1, border_color=theme.BANNER["connection"][1],
             text_color=soft, font=theme.font(theme.FONT_SIZE_SM), command=on_wrong,
-        ).pack(side="bottom", anchor="w", ipadx=2)
-        ctk.CTkButton(
-            side, text="Ficar com esta", width=0, height=34, corner_radius=theme.RADIUS_INPUT,
+        )
+        keep = ctk.CTkButton(
+            buttons, text="Ficar com esta", width=0, height=34, corner_radius=theme.RADIUS_INPUT,
             fg_color=theme.PRIMARY if best else theme.TRANSPARENT,
             hover_color=theme.PRIMARY_HOVER if best else theme.SURFACE_2,
             border_width=0 if best else 1, border_color=theme.BORDER_INPUT,
             text_color=theme.TEXT_ON_PRIMARY if best else theme.TEXT, font=theme.font(theme.FONT_SIZE_BODY),
             command=on_keep,
-        ).pack(side="bottom", anchor="w", pady=(0, 6), ipadx=6)
+        )
+        self._sides.append((side, keep, wrong))
 
         def line(label: str, value: str, color: str = theme.TEXT, mono: bool = False) -> None:
             row = ctk.CTkFrame(side, fg_color=theme.TRANSPARENT)
@@ -234,8 +284,10 @@ class CompareDialog:
         line("Data: ", full(photo.date) if photo.date is not None else "sem data ainda", mono=photo.date is not None)
         hint = hint_label(photo.name)
         if hint:
-            ctk.CTkLabel(side, text=hint, height=16, anchor="w", justify="left", wraplength=_SIDE_WIDTH,
-                         text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM)).pack(anchor="w", pady=(0, 6))
+            label = ctk.CTkLabel(side, text=hint, height=16, anchor="w", justify="left", wraplength=_SIDE_WIDTH,
+                                 text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM))
+            label.pack(anchor="w", pady=(0, 6))
+            self._hints.append(label)  # wraps at the side column's width, which `_set_compact` changes
         text, tone = sharpness_label(photo, other)
         line("Nitidez: ", text, theme.TEXT_MUTED if tone is Tone.NEUTRAL else theme.STATUS[tone.value][0])
 

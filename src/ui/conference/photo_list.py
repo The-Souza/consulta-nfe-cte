@@ -77,6 +77,14 @@ class PhotoList(ctk.CTkFrame):
         # and an odd open row kept its stripe.
         self._tree.tag_configure("current", background=theme.ROW_CURRENT)
         self._tree.bind("<Button-1>", self._on_click)
+        # ttk only widens a stretching column: when the list narrows (#81) ARQUIVO must give up the width, or
+        # STATUS is cut at the right edge
+        fixed = scaled(self, _CHECK_COLUMN + sum(width for _, _, width, _, stretch in _COLUMNS if not stretch))
+        self._tree.bind(
+            "<Configure>",
+            lambda event: self._tree.column("file", width=max(event.width - fixed, scaled(self, 40))),
+            add="+",
+        )
 
         scrollbar = ctk.CTkScrollbar(
             self, command=self._tree.yview, width=theme.SCROLLBAR_WIDTH, fg_color=theme.TRANSPARENT,
