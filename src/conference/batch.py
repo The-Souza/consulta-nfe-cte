@@ -186,6 +186,13 @@ class Batch:
                 by_nfe.setdefault(photo.nfe, []).append(photo.name)
         return {nfe: names for nfe, names in by_nfe.items() if len(names) > 1}
 
+    def duplicate_of(self, name: str) -> str | None:
+        """The photo "Comparar as duas" sets beside `name` (R19): the first other one with its invoice number, in
+        name order. With three or more, the next pair is compared once this one is resolved."""
+        photo = self._photos[name]
+        names = self.duplicates().get(photo.nfe, []) if photo.nfe is not None else []
+        return next((other for other in names if other != name), None)
+
     def _duplicated_names(self) -> set[str]:
         return {name for names in self.duplicates().values() for name in names}
 
