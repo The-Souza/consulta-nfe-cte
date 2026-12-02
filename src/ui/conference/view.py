@@ -49,6 +49,8 @@ from utils.status import Tone
 logger = logging.getLogger(__name__)
 
 _LIST_WIDTH = 520  # the list beside the photo panel, as in the design
+_NARROW_LIST_WIDTH = 420
+_PANEL_MIN_WIDTH = 600  # the panel with the full date crop and the two fields side by side
 _RENDER_INTERVAL_MS = 250
 _SAVE_DELAY_MS = 500
 _PHOTO_TYPES = [("Fotos", "*.jpg *.jpeg *.png")]
@@ -140,7 +142,8 @@ class ConferenceView(ctk.CTkFrame):
         self.bottom = BottomBar(main, on_legacy=on_legacy)
         self.bottom.pack(side="bottom", fill="x")
         self.empty = EmptyState(main, on_pick=self._pick_folder)
-        # The list on the left, at a fixed width as in the design, and the open photo on the right
+        # The list on the left, at a fixed width as in the design, and the open photo on the right. On a narrow
+        # window the list gives up some width, or the panel's fields would be cut (#81)
         self.content = ctk.CTkFrame(main, fg_color=theme.TRANSPARENT)
         self.card = ctk.CTkFrame(
             self.content, width=_LIST_WIDTH, fg_color=theme.SURFACE, border_color=theme.BORDER, border_width=1,
@@ -148,6 +151,7 @@ class ConferenceView(ctk.CTkFrame):
         )
         self.card.pack(side="left", fill="y")
         self.card.pack_propagate(False)
+        self.content.bind("<Configure>", lambda event: self._fit_list(event.width), add="+")
         self.panel = PhotoPanel(
             self.content, on_previous=lambda: self._step(-1), on_next=lambda: self._step(1),
             on_nfe=self._commit_nfe, on_date=self._commit_date, on_pick_date=self._pick_date,
@@ -514,6 +518,14 @@ class ConferenceView(ctk.CTkFrame):
 
     def _item(self, name: str) -> tuple[str, Path, tuple[int, int] | None]:
         return name, self._work.inputs_dir / name, self._batch.photo(name).date_box
+
+    def _fit_list(self, width: int) -> None:
+        """The list at the design's width, or narrower when the panel beside it would have no room for its
+        fields. `width` in physical px; the widths are logical."""
+        free = width / ctk.ScalingTracker.get_widget_scaling(self) - _LIST_WIDTH - theme.SPACE_LG
+        wanted = _LIST_WIDTH if free >= _PANEL_MIN_WIDTH else _NARROW_LIST_WIDTH
+        if self.card.cget("width") != wanted:
+            self.card.configure(width=wanted)
 
     def _show_header(self) -> None:
         photo = self._batch.photo(self._current)

@@ -14,6 +14,9 @@ from ui.workers.images import Prepared
 
 _DATE_BOX_WIDTH = 236
 _DATE_BOX_HEIGHT = 104
+_NARROW_DATE_BOX_WIDTH = 170
+_FIELDS_GAP = 14  # between the date crop and the fields
+_FIELDS_MIN_WIDTH = 300  # NF-e and date side by side without cutting the values nor their origins
 _EMPTY = "Selecione uma foto na lista."
 _LOADING = "Preparando a foto…"
 _SEARCHING = "Procurando a data…"
@@ -54,7 +57,9 @@ class PhotoPanel(ctk.CTkFrame):
         row.pack(side="bottom", fill="x", pady=(12, 0))
         self._build_date(row)
         self.fields = PhotoFields(row, on_nfe=on_nfe, on_date=on_date, on_pick_date=on_pick_date)
-        self.fields.pack(side="left", fill="x", expand=True, anchor="n", padx=(14, 0))
+        self.fields.pack(side="left", fill="x", expand=True, anchor="n", padx=(_FIELDS_GAP, 0))
+        self._narrow = False
+        row.bind("<Configure>", lambda event: self._fit_date_box(event.width), add="+")
         self._preview = ImageView(inner, bg=theme.SURFACE_2, corner_radius=theme.RADIUS_INPUT, height=60)
         self._preview.pack(fill="both", expand=True, pady=(12, 0))
         self.clear()
@@ -133,6 +138,16 @@ class PhotoPanel(ctk.CTkFrame):
                 self._duplicate_text.configure(wraplength=wraplength)
 
         self._duplicate.bind("<Configure>", wrap)
+
+    def _fit_date_box(self, width: int) -> None:
+        """A narrower date crop when the panel is narrow: at full width the fields beside it would cut the NF-e,
+        the date and their origins. Same height, so the photo above keeps its room. `width` in physical px."""
+        # winfo sizes are physical pixels; the widths below are logical
+        free = width / ctk.ScalingTracker.get_widget_scaling(self) - _DATE_BOX_WIDTH - _FIELDS_GAP
+        narrow = free < _FIELDS_MIN_WIDTH
+        if narrow != self._narrow:
+            self._narrow = narrow
+            self._date.configure(width=_NARROW_DATE_BOX_WIDTH if narrow else _DATE_BOX_WIDTH)
 
     def _build_date(self, parent) -> None:
         box = ctk.CTkFrame(parent, fg_color=theme.TRANSPARENT)
