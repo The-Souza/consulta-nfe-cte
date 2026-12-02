@@ -35,7 +35,7 @@ class PhotoPanel(ctk.CTkFrame):
     def __init__(self, parent, on_previous: Callable[[], None], on_next: Callable[[], None],
                  on_nfe: Callable[[str], bool], on_date: Callable[[str], bool],
                  on_pick_date: Callable[[date], None], on_confirm: Callable[[], None],
-                 on_discard: Callable[[], None]):
+                 on_discard: Callable[[], None], on_compare: Callable[[], None]):
         super().__init__(
             parent, fg_color=theme.SURFACE, border_color=theme.BORDER, border_width=1, corner_radius=theme.RADIUS_CARD,
         )
@@ -46,20 +46,23 @@ class PhotoPanel(ctk.CTkFrame):
         # What the portal said about the invoice (R14), packed only when there is something to say
         self._notice = ctk.CTkLabel(inner, text="", anchor="w", font=theme.font(theme.FONT_SIZE_SM))
         self._shown_notice: tuple | None = None
-        self._preview = ImageView(inner, bg=theme.SURFACE_2, corner_radius=theme.RADIUS_INPUT)
-        self._preview.pack(fill="both", expand=True, pady=(12, 0))
+        self._build_duplicate(inner, on_compare)
+        # Packed from the bottom up, before the photo: on a short window the photo shrinks, never the fields
+        # nor the buttons
+        self._build_actions(inner, on_confirm, on_discard)
         row = ctk.CTkFrame(inner, fg_color=theme.TRANSPARENT)
-        row.pack(fill="x", pady=(12, 0))
+        row.pack(side="bottom", fill="x", pady=(12, 0))
         self._build_date(row)
         self.fields = PhotoFields(row, on_nfe=on_nfe, on_date=on_date, on_pick_date=on_pick_date)
         self.fields.pack(side="left", fill="x", expand=True, anchor="n", padx=(14, 0))
-        self._build_actions(inner, on_confirm, on_discard)
+        self._preview = ImageView(inner, bg=theme.SURFACE_2, corner_radius=theme.RADIUS_INPUT, height=60)
+        self._preview.pack(fill="both", expand=True, pady=(12, 0))
         self.clear()
 
     def _build_actions(self, parent, on_confirm: Callable[[], None], on_discard: Callable[[], None]) -> None:
         """"Descartar foto" and "Confirmar e próxima" at the bottom right, as in the design (R17, R18)."""
         row = ctk.CTkFrame(parent, fg_color=theme.TRANSPARENT)
-        row.pack(fill="x", pady=(12, 0))
+        row.pack(side="bottom", fill="x", pady=(10, 0))
         self._confirm = ctk.CTkButton(
             row, text="Confirmar e próxima", image=get_icon("check", 16, theme.TEXT_ON_PRIMARY), compound="left",
             width=0, height=38, corner_radius=theme.RADIUS_INPUT, fg_color=theme.PRIMARY,
@@ -74,10 +77,11 @@ class PhotoPanel(ctk.CTkFrame):
             command=on_discard,
         )
         self._discard.pack(side="right", padx=(0, 10))
+        # The keyboard of the review (R16), on its own line: beside the buttons a narrow window cut it
         ctk.CTkLabel(
-            row, text="↑ ↓ navegar  ·  1–9 data  ·  Enter confirmar e ir para a próxima", anchor="w",
+            parent, text="↑ ↓ navegar  ·  1–9 data  ·  Enter confirmar e ir para a próxima", anchor="w",
             text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM),
-        ).pack(side="left")  # the keyboard of the review (R16), as in the design
+        ).pack(side="bottom", fill="x", pady=(12, 0))
 
     def _set_actions(self, enabled: bool) -> None:
         state = "normal" if enabled else "disabled"
@@ -101,6 +105,34 @@ class PhotoPanel(ctk.CTkFrame):
         self._badge = ctk.CTkLabel(top, text="", height=22, corner_radius=11, font=theme.font(theme.FONT_SIZE_XS, "bold"))
         self._name = ctk.CTkLabel(titles, text="", anchor="w", text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM))
         self._name.pack(anchor="w")
+
+    def _build_duplicate(self, parent, on_compare: Callable[[], None]) -> None:
+        """The red notice of a duplicate (R19), in the place of the portal's notice: packed only when shown."""
+        strong, bg_color = theme.STATUS["error"]
+        soft, line, _ = theme.BANNER["error"]
+        self._duplicate = ctk.CTkFrame(
+            parent, fg_color=bg_color, border_color=line, border_width=1, corner_radius=theme.RADIUS_INPUT,
+        )
+        button = ctk.CTkButton(
+            self._duplicate, text="Comparar as duas", width=0, height=28, corner_radius=6, fg_color=strong,
+            hover_color=strong, text_color=theme.BG, font=theme.font(theme.FONT_SIZE_SM, "bold"),
+            command=on_compare,
+        )
+        button.pack(side="right", padx=(10, theme.SPACE_MD), pady=theme.SPACE_SM)
+        self._duplicate_text = ctk.CTkLabel(
+            self._duplicate, text="", anchor="w", justify="left", text_color=soft, font=theme.font(theme.FONT_SIZE_BODY),
+        )
+        self._duplicate_text.pack(side="left", fill="x", expand=True, padx=(theme.SPACE_MD, 0), pady=theme.SPACE_SM)
+
+        def wrap(_event=None) -> None:
+            # winfo sizes are physical pixels; CTk scales wraplength by the Windows zoom
+            scaling = ctk.ScalingTracker.get_widget_scaling(self._duplicate)
+            free = (self._duplicate.winfo_width() - button.winfo_reqwidth()) / scaling - 2 * theme.SPACE_MD - 10
+            wraplength = max(int(free), 120)
+            if self._duplicate_text.cget("wraplength") != wraplength:
+                self._duplicate_text.configure(wraplength=wraplength)
+
+        self._duplicate.bind("<Configure>", wrap)
 
     def _build_date(self, parent) -> None:
         box = ctk.CTkFrame(parent, fg_color=theme.TRANSPARENT)
@@ -127,6 +159,7 @@ class PhotoPanel(ctk.CTkFrame):
         self._date.set_text("")
         self.fields.clear()
         self.show_notice(None)
+        self.show_duplicate(None)
         self._set_actions(False)
 
     def show_photo(self, title: str, status: Status, name: str, position: str) -> None:
@@ -160,6 +193,16 @@ class PhotoPanel(ctk.CTkFrame):
         self._notice.configure(text=text, text_color=color)
         if not self._notice.winfo_manager():
             self._notice.pack(fill="x", pady=(8, 0), before=self._preview)
+
+    def show_duplicate(self, text: str | None) -> None:
+        """Redrawn only when it changes, as the portal's notice."""
+        if text is None:
+            self._duplicate.pack_forget()
+            return
+        if self._duplicate_text.cget("text") != text:
+            self._duplicate_text.configure(text=text)
+        if not self._duplicate.winfo_manager():
+            self._duplicate.pack(fill="x", pady=(8, 0), before=self._preview)
 
     def show_loading(self) -> None:
         self._preview.set_text(_LOADING)

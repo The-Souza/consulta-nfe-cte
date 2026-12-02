@@ -416,6 +416,32 @@ class TestResolveDuplicates:
         b.keep("a.jpg", "b.jpg")
         assert b.photo("a.jpg").date == D13
 
+    def test_duplicate_of_a_photo_without_a_duplicate_is_none(self):
+        b = batch(p("a.jpg", 1), p("b.jpg", 2), p("c.jpg"))
+        assert b.duplicate_of("a.jpg") is None
+        assert b.duplicate_of("c.jpg") is None
+
+    def test_duplicate_of_is_the_other_photo_with_the_same_number(self):
+        b = batch(p("a.jpg", 1), p("b.jpg", 2), p("c.jpg", 1))
+        assert b.duplicate_of("a.jpg") == "c.jpg"
+        assert b.duplicate_of("c.jpg") == "a.jpg"
+
+    def test_duplicate_of_with_three_photos_is_the_first_of_the_others(self):
+        b = batch(p("a.jpg", 1), p("b.jpg", 1), p("c.jpg", 1))
+        assert b.duplicate_of("b.jpg") == "a.jpg"
+        assert b.duplicate_of("a.jpg") == "b.jpg"
+
+    def test_duplicate_of_skips_discarded_photos(self):
+        b = batch(p("a.jpg", 1, discarded=True), p("b.jpg", 1), p("c.jpg", 1))
+        assert b.duplicate_of("b.jpg") == "c.jpg"
+        b.discard("c.jpg")
+        assert b.duplicate_of("b.jpg") is None
+
+    def test_after_keeping_one_of_three_the_last_pair_is_still_a_duplicate(self):
+        b = batch(p("a.jpg", 1), p("b.jpg", 1), p("c.jpg", 1))
+        b.keep("b.jpg", "a.jpg")
+        assert b.duplicate_of("b.jpg") == "c.jpg"
+
     def test_wrong_number_clears_only_that_photo(self):
         b = batch(p("a.jpg", 1, D14), p("b.jpg", 1, D14))
         b.wrong_number("b.jpg")
