@@ -1,5 +1,6 @@
 import dataclasses
 import logging
+import math
 import threading
 from collections.abc import Sequence
 from datetime import date
@@ -202,7 +203,8 @@ class ConferenceView(ctk.CTkFrame):
         # frames before resizing it, and the swap after a read showed the two texts on top of each other
         self.btn_add.update_idletasks()
         self.btn_add.configure(
-            width=round(self.btn_add.winfo_reqwidth() / ctk.ScalingTracker.get_widget_scaling(self.btn_add)),
+            # Rounded up: rounded down, CTk scales it back to a canvas a pixel narrower than the text at 150%
+            width=math.ceil(self.btn_add.winfo_reqwidth() / ctk.ScalingTracker.get_widget_scaling(self.btn_add)),
         )
         self.btn_folder = _ghost_button(row, "folder", self._pick_folder, mono=True)
 
