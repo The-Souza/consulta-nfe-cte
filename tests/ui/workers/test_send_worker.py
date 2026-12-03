@@ -101,6 +101,7 @@ class Run:
             client=fake,
             export=export,
             pause=0,
+            on_paused=lambda: self.events.append("paused"),
         )
         if not start:
             self.worker.run()
@@ -329,19 +330,20 @@ def test_pause_ends_the_current_invoice_and_continue_goes_on_from_there(work):
     run.worker.start()
 
     run.worker.join(0.3)
-    assert run.events == [] and fake.calls == [] and run.worker.alive
+    assert run.events == ["paused"] and fake.calls == [] and run.worker.alive
 
     # Paused as the first result arrives: the next invoice does not start
     run.worker._on_result = lambda result: (run.worker.pause(), run._result(result))
     run.worker.resume()
     assert run.first.wait(2)
     run.worker.join(0.3)
-    assert run.events == [7] and ("lookup", "8") not in fake.calls
+    # The screen hears it once the invoice under way ended: "Pausando…" becomes "Envio pausado"
+    assert run.events == ["paused", 7, "paused"] and ("lookup", "8") not in fake.calls
 
     run.worker._on_result = run._result
     run.worker.resume()
     run.worker.join(2)
-    assert run.events == [7, 8, 9, "done"]
+    assert run.events == ["paused", 7, "paused", 8, 9, "done"]
     assert [c for c in fake.calls if c[0] == "upload"] == [("upload", "7"), ("upload", "8"), ("upload", "9")]
 
 
@@ -366,7 +368,8 @@ def test_stop_while_paused_ends_the_send(work):
     run.worker.stop()
 
     run.worker.join(2)
-    assert not run.worker.alive and run.events == ["done"] and fake.calls == []
+    # "paused" may come first, if the thread reached the wait before the stop
+    assert not run.worker.alive and run.events in (["done"], ["paused", "done"]) and fake.calls == []
 
 
 def test_a_pause_after_a_stop_does_not_hold_the_send(work):

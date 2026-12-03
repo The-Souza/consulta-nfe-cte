@@ -37,7 +37,9 @@ class SendWorker:
         client=api,
         export: Callable[[Path, Path], Path] = export_image,
         pause: float = _PAUSE,
+        on_paused: Callable[[], None] = lambda: None,
     ):
+        self._on_paused       = on_paused
         self._session         = session
         self._work            = work
         self._items           = list(items)
@@ -102,7 +104,10 @@ class SendWorker:
         for index, item in enumerate(self._items):
             if index:
                 self._stop.wait(self._pause)
-            self._go.wait()
+            if not self._go.is_set():
+                # Paused between invoices, when no result tells the screen: "Pausando…" becomes "Envio pausado"
+                self._after(0, self._on_paused)
+                self._go.wait()
             if self._stop.is_set():
                 return
             self._after(0, self._on_result, self._send_one(item, temp))
