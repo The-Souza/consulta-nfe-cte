@@ -25,6 +25,7 @@ class Modal:
         self._top = parent.winfo_toplevel()
         self._on_close = on_close
         self._follow: str | None = None
+        self._closed = False
 
         self._backdrop = tkinter.Toplevel(self._top, bg=theme.BACKDROP, bd=0, highlightthickness=0)
         self._backdrop.withdraw()
@@ -84,18 +85,21 @@ class Modal:
 
     def _grab(self, focus: tkinter.Misc) -> None:
         """A borderless window takes the keys (Esc) only when given the focus, and the grab only once shown."""
+        if self._closed:
+            return  # closed right after opening: a retry on the gone window would fail forever
         try:
             self.dialog.grab_set()
         except tkinter.TclError:
             self.dialog.after(_GRAB_RETRY_MS, self._grab, focus)
             return
         # CTkToplevel gives the focus back to the widget that had it 10 ms after opening: taken after that
-        self.dialog.after(_GRAB_RETRY_MS, focus.focus_force)
+        self.dialog.after(_GRAB_RETRY_MS, lambda: None if self._closed else focus.focus_force())
 
     def close(self) -> None:
         self._on_close()
 
     def destroy(self) -> None:
+        self._closed = True
         if self._follow is not None:
             self._top.unbind("<Configure>", self._follow)
         self.dialog.grab_release()
