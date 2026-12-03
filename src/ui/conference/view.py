@@ -1112,7 +1112,8 @@ class ConferenceView(ctk.CTkFrame):
 
     def _leave(self, action: Callable[[], None]) -> None:
         """Voltar, Sair or closing the window: during a send, even paused, it asks first (D5)."""
-        if self._sender is None:
+        if self._sender is None or self._exit is not None:
+            # During "Parando…" only the window's X gets here: it leaves at once, so a slow portal never holds the app
             action()
         elif self._stop_dialog is None:
             self._stop_dialog = StopSend(self, on_stop=lambda: self._stop_and_leave(action), on_close=self._close_stop)
@@ -1123,9 +1124,14 @@ class ConferenceView(ctk.CTkFrame):
             dialog.destroy()
 
     def _stop_and_leave(self, action: Callable[[], None]) -> None:
-        """Paused, or already over, it leaves at once (destroy stops the worker); otherwise once the invoice under
-        way ends, so its photo is moved before the screen goes."""
-        if self._sender is None or self._phase is Phase.PAUSED:
+        """Paused, or already over, it leaves at once; otherwise once the invoice under way ends, so its photo is
+        moved before the screen goes."""
+        if self._sender is None:
+            action()
+            return
+        if self._phase is Phase.PAUSED:
+            self._sender.stop()
+            self._end_send()  # what was left in the queue is marked and saved, as when a running send stops
             action()
             return
         self._exit = action
@@ -1135,6 +1141,8 @@ class ConferenceView(ctk.CTkFrame):
     def _leave_if_stopped(self) -> None:
         if self._exit is not None:
             self._exit()
+        else:
+            self._close_stop()  # the send ended on its own: "Parar o envio e sair?" no longer holds
 
     def _open_sent_folder(self) -> None:
         if self._work is not None and self._work.sent_dir.is_dir():
