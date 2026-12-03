@@ -147,7 +147,7 @@ class ConferenceView(ctk.CTkFrame):
         self._run: SendRun | None = None  # the send on screen (step 3), from "Enviar" until Voltar / Novo lote
         self._sender: SendWorker | None = None  # while it runs
         self._phase = Phase.RUNNING
-        self._shown: list = []  # the groups the open summary shows
+        self._summary_groups: list = []  # the groups the open summary shows
         self._session_lost = False  # by the send: the dead session is not used again until a new login
         make_topbar(self, "Upload de canhotos", user_name, on_logout, on_back=on_back)
         main = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
@@ -951,7 +951,7 @@ class ConferenceView(ctk.CTkFrame):
             # Only a note in the summary: a folder that cannot be read must not keep the send from opening
             logger.warning("Could not list the sent folders of %s", self._work.root, exc_info=True)
             index = {}
-        self._shown = found
+        self._summary_groups = found
         self._summary = SendSummary(
             self, found, pending, already_sent(self._batch, index),
             on_send=self._send_from_summary, on_close=self._close_summary,
@@ -973,7 +973,7 @@ class ConferenceView(ctk.CTkFrame):
         if self._loading or self._work is None or not found:
             self._back_from_compare()
             return
-        if found != self._shown:
+        if found != self._summary_groups:
             # A portal answer changed a date while the summary was open: an upload cannot be undone, so the
             # user confirms the new split first
             self._open_summary()
@@ -1101,6 +1101,8 @@ class ConferenceView(ctk.CTkFrame):
         self._run = None
         self.send_view.pack_forget()
         self.banner.hide()
+        if self._dirty:
+            self.banner.show(Tone.WARNING, _SAVE_FAILED)  # still not saved: the user must not think it was
 
     def _back_to_review(self) -> None:
         """"Voltar às N pendentes": the review of what stayed, as it was left."""
