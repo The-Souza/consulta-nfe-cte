@@ -1,7 +1,6 @@
 """The "Comparar as duas" dialog (R19, R23): two photos with the same invoice number, one row each, over the
 screen darkened as in the design."""
 
-import tkinter
 from typing import Callable
 
 import customtkinter as ctk
@@ -13,8 +12,8 @@ from conference.names import shorten_middle
 from conference.photo import Photo, Status
 from ui import theme
 from ui.icons import get_icon
-from ui.titlebar import round_corners
 from ui.widgets.image_view import ImageView
+from ui.widgets.modal import MARGIN, Modal
 from ui.workers.images import Prepared
 from utils.status import Tone
 
@@ -23,9 +22,7 @@ _MAX_HEIGHT = 780
 # Below this the dialog is compact: smaller margin, wider side column and the two choices side by side, so the
 # photos shrink and the buttons never leave the window (1366×768 laptop at 125%: about 550 px)
 _COMPACT_BELOW = 560
-_MARGIN = 24  # between the dialog and the edges of the app window
 _COMPACT_MARGIN = 12
-_BACKDROP_ALPHA = 0.65
 _SIDE_WIDTH = 260
 _COMPACT_SIDE_WIDTH = 360
 _CLOSE_ROOM = 60  # the X beside the intro
@@ -40,79 +37,33 @@ _FOOTER = (
     "São notas diferentes? Clique em “O número desta está errado” na foto com a leitura errada. "
     "O número dela é apagado e o cursor vai para o campo NF-e."
 )
-_GRAB_RETRY_MS = 50
 
 
-class CompareDialog:
-    """`photos` are the open photo and its duplicate, with their status. The screen behind takes no input
-    while it is open; "Decidir depois", the X and Esc call `on_close`, and the choices `on_keep` and `on_wrong`.
-
-    Tk has no see-through frame: the darkened screen is a borderless window, half transparent, over the app
-    window, and the dialog another one above it. Both follow the app window when it moves or is resized."""
+class CompareDialog(Modal):
+    """`photos` are the open photo and its duplicate, with their status. "Decidir depois", the X and Esc call
+    `on_close` (nothing changes), and the choices `on_keep` and `on_wrong`."""
 
     def __init__(self, parent, nfe: int, photos: list[tuple[str, Photo, Status]],
                  on_keep: Callable[[str, str], None], on_wrong: Callable[[str], None],
                  on_close: Callable[[], None]):
-        self._top = parent.winfo_toplevel()
-        self._on_close = on_close
+        super().__init__(parent, on_close)
         self._views: dict[str, ImageView] = {}
         self._sides: list[tuple[ctk.CTkFrame, ctk.CTkButton, ctk.CTkButton]] = []
         self._hints: list[ctk.CTkLabel] = []
         self._compact: bool | None = None
         self._wrap_width: int | None = None
-
-        self._backdrop = tkinter.Toplevel(self._top, bg=theme.BACKDROP, bd=0, highlightthickness=0)
-        self._backdrop.withdraw()
-        self._backdrop.overrideredirect(True)
-        self._backdrop.attributes("-alpha", _BACKDROP_ALPHA)
-        self._backdrop.transient(self._top)
-
-        self._dialog = ctk.CTkToplevel(self._top, fg_color=theme.SURFACE)
-        self._dialog.withdraw()
-        self._dialog.overrideredirect(True)
-        # Owned by the backdrop, so Windows always keeps it above: a click on the dark area must not raise the
-        # backdrop over the dialog
-        self._dialog.transient(self._backdrop)
-        self._dialog.bind("<Escape>", lambda _event: self.close())
-        # Alt+F4 must not close one window alone and leave the dark backdrop locking the app: it is "Decidir depois"
-        for window in (self._dialog, self._backdrop):
-            window.protocol("WM_DELETE_WINDOW", self.close)
-        # A click on the dark area activates the backdrop and takes the focus there: it goes back to the dialog,
-        # and an Esc that still lands on the backdrop closes it all the same
-        self._backdrop.bind("<Escape>", lambda _event: self.close())
-        for sequence in ("<Button>", "<FocusIn>"):
-            self._backdrop.bind(sequence, lambda _event: self._dialog.focus_force())
         self._build(nfe, photos, on_keep, on_wrong)
+        self.show()
 
-        self._place()
-        self._backdrop.deiconify()
-        self._dialog.deiconify()
-        round_corners(self._dialog, theme.BORDER_INPUT)
-        self._dialog.lift()
-        # The app window's own changes only: its widgets' <Configure> reach this binding too
-        self._follow = self._top.bind(
-            "<Configure>", lambda event: self._place() if event.widget is self._top else None, add="+",
-        )
-        self._grab()
-
-    def _place(self) -> None:
-        """Over the app window: the backdrop covers it, the dialog is centered and never larger than it."""
-        top = self._top
-        x, y, width, height = top.winfo_rootx(), top.winfo_rooty(), top.winfo_width(), top.winfo_height()
-        self._backdrop.geometry(f"{width}x{height}+{x}+{y}")
-        # CTkToplevel.geometry scales the size by the Windows zoom, not the position
-        scaling = ctk.ScalingTracker.get_window_scaling(top)
-        window_width, window_height = round(width / scaling), round(height / scaling)
+    def layout(self, window_width: int, window_height: int) -> tuple[int, int]:
         # One decision for the margin and the layout, or they would switch at two different heights
-        compact = window_height - 2 * _MARGIN < _COMPACT_BELOW
-        margin = _COMPACT_MARGIN if compact else _MARGIN
+        compact = window_height - 2 * MARGIN < _COMPACT_BELOW
+        margin = _COMPACT_MARGIN if compact else MARGIN
         dialog_height = min(_MAX_HEIGHT, window_height - 2 * margin)
         dialog_width = min(_WIDTH, window_width - 2 * margin)
         self._set_compact(compact)
         self._set_wrap(dialog_width)
-        left = x + max((width - round(dialog_width * scaling)) // 2, 0)
-        upper = y + max((height - round(dialog_height * scaling)) // 2, 0)
-        self._dialog.geometry(f"{dialog_width}x{dialog_height}+{left}+{upper}")
+        return dialog_width, dialog_height
 
     def _set_compact(self, compact: bool) -> None:
         """The two choices one above the other at the foot of the side column, or side by side in a wider one."""
@@ -142,22 +93,12 @@ class CompareDialog:
         self._intro.configure(wraplength=inner - _CLOSE_ROOM)
         self._footer.configure(wraplength=inner - _FOOTER_ROOM)
 
-    def _grab(self) -> None:
-        """A borderless window takes the keys (Esc) only when given the focus, and the grab only once shown."""
-        try:
-            self._dialog.grab_set()
-        except tkinter.TclError:
-            self._dialog.after(_GRAB_RETRY_MS, self._grab)
-            return
-        # CTkToplevel gives the focus back to the widget that had it 10 ms after opening: taken after that
-        self._dialog.after(_GRAB_RETRY_MS, self._dialog.focus_force)
-
     # ------------------------------------------------------------------
 
     def _build(self, nfe: int, photos, on_keep, on_wrong) -> None:
         (_, first, _), (_, second, _) = photos
         best = sharper(first, second)
-        main = ctk.CTkFrame(self._dialog, fg_color=theme.TRANSPARENT)
+        main = ctk.CTkFrame(self.card, fg_color=theme.TRANSPARENT)
         main.pack(fill="both", expand=True, padx=theme.SPACE_XL, pady=theme.SPACE_XL)
         self._build_header(main, nfe)
         self._build_footer(main)
@@ -308,12 +249,3 @@ class CompareDialog:
         else:
             preview.set_image(prepared.upright)
 
-    def close(self) -> None:
-        """"Decidir depois", the X or Esc: nothing changes."""
-        self._on_close()
-
-    def destroy(self) -> None:
-        self._top.unbind("<Configure>", self._follow)
-        self._dialog.grab_release()
-        self._dialog.destroy()
-        self._backdrop.destroy()

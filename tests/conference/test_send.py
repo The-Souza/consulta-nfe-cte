@@ -6,12 +6,15 @@ from conference.batch import Batch
 from conference.photo import Photo, SystemInfo
 from conference.send import (
     Group,
+    Item,
     Outcome,
+    already_sent,
     before_upload,
     date_notice,
     groups,
     portal_date,
     send_day,
+    send_items,
 )
 
 D13, D14, D15 = date(2026, 11, 13), date(2026, 11, 14), date(2026, 11, 15)
@@ -57,6 +60,25 @@ class TestGroups:
     def test_nothing_ready(self):
         assert groups(Batch([p("a", 1, D14, confirmed=False)])) == ([], 1)
         assert groups(Batch()) == ([], 0)
+
+
+def test_the_queue_follows_the_groups_in_date_order():
+    batch = Batch([p("a", 1, D15), p("b", 2, D14), p("c", 3, D15)])
+    found, _ = groups(batch)
+    assert send_items(batch, found) == [Item("b", 2, D14), Item("a", 1, D15), Item("c", 3, D15)]
+
+
+class TestAlreadySent:
+    def test_counts_the_ready_photos_whose_invoice_was_filed(self):
+        batch = Batch([p("a", 1, D14), p("b", 2, D14), p("c", 3, D15)])
+        assert already_sent(batch, {1: D13, 3: D13, 9: D13}) == 2
+
+    def test_photos_that_are_not_ready_do_not_count(self):
+        batch = Batch([p("a", 1, D14, confirmed=False), p("gone", 2, D14, discarded=True)])
+        assert already_sent(batch, {1: D13, 2: D13}) == 0
+
+    def test_nothing_filed(self):
+        assert already_sent(Batch([p("a", 1, D14)]), {}) == 0
 
 
 class TestBeforeUpload:

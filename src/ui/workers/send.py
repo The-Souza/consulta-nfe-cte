@@ -8,44 +8,19 @@ through `after_fn`; the screen is the one that changes the review and its progre
 import logging
 import tempfile
 import threading
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
 import api
 from conference.export import ExportFailed, export_image
 from conference.folders import WorkFolder
-from conference.send import Outcome, before_upload, date_notice, portal_date, send_day
+from conference.send import Item, Outcome, Result, before_upload, date_notice, portal_date, send_day
 
 logger = logging.getLogger(__name__)
 
 # A short breath between invoices, as the old send did, so the portal is not hit in a burst.
 _PAUSE = 0.3
-
-
-@dataclass(frozen=True)
-class Item:
-    """One photo to send: its name in the work folder, its invoice and the reviewed date of its group."""
-
-    name: str
-    nfe: int
-    day: date
-
-
-@dataclass(frozen=True)
-class Result:
-    item: Item
-    outcome: Outcome
-    day: date | None = None    # the date it went under, once the portal's was read
-    detail: str | None = None  # the unknown status, or why it was refused
-    notice: str | None = None  # "data do sistema: 15/11" (D3)
-    filed: Path | None = None  # where the image went; None on SENT/APPROVED: the photo could not be moved (R5)
-
-
-def retry_items(results: Iterable[Result]) -> list[Item]:
-    """What "Tentar de novo" sends: only the failures (D4)."""
-    return [result.item for result in results if result.outcome.retryable]
 
 
 class SendWorker:
@@ -62,7 +37,9 @@ class SendWorker:
         client=api,
         export: Callable[[Path, Path], Path] = export_image,
         pause: float = _PAUSE,
+        on_paused: Callable[[], None] = lambda: None,
     ):
+        self._on_paused       = on_paused
         self._session         = session
         self._work            = work
         self._items           = list(items)
@@ -127,7 +104,10 @@ class SendWorker:
         for index, item in enumerate(self._items):
             if index:
                 self._stop.wait(self._pause)
-            self._go.wait()
+            if not self._go.is_set():
+                # Paused between invoices, when no result tells the screen: "Pausando…" becomes "Envio pausado"
+                self._after(0, self._on_paused)
+                self._go.wait()
             if self._stop.is_set():
                 return
             self._after(0, self._on_result, self._send_one(item, temp))
