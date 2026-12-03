@@ -147,6 +147,8 @@ class ConferenceView(ctk.CTkFrame):
         self._run: SendRun | None = None  # the send on screen (step 3), from "Enviar" until Voltar / Novo lote
         self._sender: SendWorker | None = None  # while it runs
         self._phase = Phase.RUNNING
+        self._shown: list = []  # the groups the open summary shows
+        self._session_lost = False  # by the send: the dead session is not used again until a new login
         make_topbar(self, "Upload de canhotos", user_name, on_logout, on_back=on_back)
         main = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
         main.pack(fill="both", expand=True, padx=20, pady=(18, theme.SPACE_LG))
@@ -312,11 +314,11 @@ class ConferenceView(ctk.CTkFrame):
         self._read_folder(progress.load(work.inputs_dir))
 
     def _start_portal(self) -> None:
-        """A new worker for the invoice checks (R14); none without a session."""
+        """A new worker for the invoice checks (R14); none without a session, or with one already lost."""
         if self._portal is not None:
             self._portal.stop()
             self._portal = None
-        if self._session is not None and self._relogin is not None:
+        if self._session is not None and self._relogin is not None and not self._session_lost:
             self._portal = PortalWorker(
                 self._session, self._relogin, after_fn=self.after, on_result=self._on_answer,
                 on_session_lost=self._on_session_lost,
@@ -945,6 +947,7 @@ class ConferenceView(ctk.CTkFrame):
             # Only a note in the summary: a folder that cannot be read must not keep the send from opening
             logger.warning("Could not list the sent folders of %s", self._work.root, exc_info=True)
             index = {}
+        self._shown = found
         self._summary = SendSummary(
             self, found, pending, already_sent(self._batch, index),
             on_send=self._send_from_summary, on_close=self._close_summary,
@@ -960,12 +963,19 @@ class ConferenceView(ctk.CTkFrame):
             self._back_from_compare()
 
     def _send_from_summary(self) -> None:
-        """"Enviar": the review gives way to step 3 and the worker starts with the groups as they are now."""
+        """"Enviar": the review gives way to step 3 and the worker starts with the groups the summary showed."""
         self._close_summary(back=False)
         found, _ = groups(self._batch)
         if self._loading or self._work is None or not found:
             self._back_from_compare()
             return
+        if found != self._shown:
+            # A portal answer changed a date while the summary was open: an upload cannot be undone, so the
+            # user confirms the new split first
+            self._open_summary()
+            return
+        # The borderless dialog had the focus: Windows does not give it back to the app window by itself
+        self.focus_force()
         self._save()
         # One thread on the portal at a time: two at once would both log in again when the token expires
         if self._portal is not None:
@@ -1021,13 +1031,14 @@ class ConferenceView(ctk.CTkFrame):
         else:
             self._batch.photo(name).last_send = LastSend(result.outcome.label, result.detail, datetime.now())
         self._schedule_save()
-        self._render()
+        # The review is hidden during the send: drawn once on the way back, not after every result
 
     def _end_send(self) -> None:
         """What was left in the queue never reached the portal: it shows as a failure to try again."""
         self._sender = None
-        self._phase = Phase.DONE
-        for result in self._run.interrupt():
+        left = self._run.interrupt()
+        self._phase = Phase.STOPPED if left else Phase.DONE
+        for result in left:
             self._apply_result(result)
         self._save()
 
@@ -1047,7 +1058,10 @@ class ConferenceView(ctk.CTkFrame):
         """What was not sent stays in the folder; the user logs in again, as on the other screens."""
         if self._destroyed or self._run is None:
             return
+        self._session_lost = True
+        self._run.lose_session()
         self._end_send()
+        self._phase = Phase.STOPPED
         self.banner.show(Tone.ERROR, _SESSION_LOST)
         self._refresh_send()
 
@@ -1098,6 +1112,8 @@ class ConferenceView(ctk.CTkFrame):
         self._render()
         self._start_portal()
         self._check_portal(self._batch.visible())
+        if self._session_lost:
+            self.banner.show(Tone.ERROR, _SESSION_LOST)
         self._reload_if_changed()
 
     def _new_batch(self) -> None:

@@ -34,12 +34,14 @@ def headline(phase: Phase, failed: int) -> str:
         return "Pausando…"
     if phase is Phase.PAUSED:
         return "Envio pausado"
+    if phase is Phase.STOPPED:
+        return "Envio interrompido"  # its failures are listed below the table
     return f"Envio concluído, com {_plural(failed, 'falha', 'falhas')}" if failed else "Envio concluído"
 
 
 def subline(phase: Phase, remaining: int) -> str | None:
     """Below the headline: a warning while it runs, and at the end what stays in the review."""
-    if phase is not Phase.DONE:
+    if phase not in (Phase.DONE, Phase.STOPPED):
         return "não feche o app durante o envio"
     if not remaining:
         return None

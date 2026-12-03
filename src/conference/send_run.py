@@ -17,6 +17,7 @@ class Phase(Enum):
     PAUSING = "pausing"  # "Pausar" clicked: the invoice under way still ends
     PAUSED = "paused"
     DONE = "done"
+    STOPPED = "stopped"  # ended before the queue did: session lost or an unexpected error
 
 
 @dataclass(frozen=True)
@@ -67,8 +68,10 @@ class SendRun:
         self._items = list(items)
         self._root = root
         self._group_of = {name: index for index, group in enumerate(found) for name in group.names}
+        self._by_name = {item.name: item for item in items}
         self._queue = list(items)  # what this round sends, in order: everything, or the failures on a retry
         self._results: dict[str, Result] = {}
+        self._session_lost = False
 
     @property
     def dates(self) -> int:
@@ -109,7 +112,11 @@ class SendRun:
 
     @property
     def can_retry(self) -> bool:
-        return any(result.outcome.retryable for result in self._results.values())
+        # With the session lost, a retry would fail again at once: the user logs in again first
+        return not self._session_lost and any(result.outcome.retryable for result in self._results.values())
+
+    def lose_session(self) -> None:
+        self._session_lost = True
 
     def retry(self) -> list[Item]:
         """The failures "Tentar de novo" sends (D4): back in the queue, waiting."""
@@ -152,7 +159,7 @@ class SendRun:
         sending = self.current if phase in (Phase.RUNNING, Phase.PAUSING) else None
         rows = []
         for n, name in enumerate(self._groups[index].names, start=1):
-            item = next(item for item in self._items if item.name == name)
+            item = self._by_name[name]
             result = self._results.get(name)
             if result is not None:
                 rows.append(Row(n, str(item.nfe), result.outcome.label, _TONES[result.outcome],

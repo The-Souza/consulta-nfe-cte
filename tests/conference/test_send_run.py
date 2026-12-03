@@ -86,6 +86,22 @@ class TestInterrupted:
             send.record(sent(item))
         assert send.interrupt() == []
 
+    def test_no_retry_with_the_session_lost(self):
+        # The same dead session would fail again at once: logging in again comes first
+        send = run()
+        send.interrupt()
+        assert send.can_retry
+        send.lose_session()
+        assert not send.can_retry
+
+
+class TestLookup:
+    def test_rows_find_each_item_by_name(self):
+        # Many photos on one date: the table is rebuilt after every result
+        items = [Item(f"{n}.jpg", n, D14) for n in range(300)]
+        send = SendRun([Group(D14, tuple(item.name for item in items))], items, ROOT)
+        assert [row.nfe for row in send.rows(0, Phase.RUNNING)][:2] == ["0", "1"]
+
 
 class TestCards:
     def test_waiting(self):

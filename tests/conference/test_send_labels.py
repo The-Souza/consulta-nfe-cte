@@ -44,6 +44,7 @@ def test_the_pending_photos_stay(pending, note):
     (Phase.DONE, 0, "Envio concluído"),
     (Phase.DONE, 1, "Envio concluído, com 1 falha"),
     (Phase.DONE, 3, "Envio concluído, com 3 falhas"),
+    (Phase.STOPPED, 3, "Envio interrompido"),
 ])
 def test_headline(phase, failed, text):
     assert headline(phase, failed) == text
@@ -55,6 +56,7 @@ def test_headline(phase, failed, text):
     (Phase.DONE, 0, None),
     (Phase.DONE, 1, "1 foto continua na conferência"),
     (Phase.DONE, 4, "4 fotos continuam na conferência"),
+    (Phase.STOPPED, 4, "4 fotos continuam na conferência"),
 ])
 def test_subline(phase, remaining, text):
     assert subline(phase, remaining) == text

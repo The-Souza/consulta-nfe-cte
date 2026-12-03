@@ -228,14 +228,14 @@ class SendView(ctk.CTkFrame):
         if self._follow and run.current_group is not None:
             self._selected = run.current_group
         sent, approved, failed = run.totals()
-        done = phase is Phase.DONE
-        tone = Tone.OK if done else Tone.INFO
+        done = phase in (Phase.DONE, Phase.STOPPED)
+        tone, icon = {Phase.DONE: (Tone.OK, "check"), Phase.STOPPED: (Tone.ERROR, "x")}.get(phase, (Tone.INFO, "upload"))
         text_color, bg_color = theme.STATUS[tone.value]
-        self._icon.configure(fg_color=bg_color, image=get_icon("check" if done else "upload", 22, text_color))
+        self._icon.configure(fg_color=bg_color, image=get_icon(icon, 22, text_color))
         self._headline.configure(text=headline(phase, failed))
         self._subline.configure(text=subline(phase, remaining) or "")
         self._counter.configure(text=f"{run.finished} / {run.total}")
-        self._bar.configure(progress_color=theme.PROGRESS if done else theme.STATUS["info"][0])
+        self._bar.configure(progress_color=theme.PROGRESS if phase is Phase.DONE else theme.STATUS[tone.value][0])
         self._bar.set(run.finished / run.total if run.total else 0)
         self._totals.configure(text=totals_text(sent, approved, failed))
         if done:
