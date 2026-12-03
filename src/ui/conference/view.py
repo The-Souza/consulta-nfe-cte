@@ -42,6 +42,7 @@ from ui.conference.photo_panel import PhotoPanel
 from ui.conference.send_summary import SendSummary
 from ui.conference.send_view import SendView
 from ui.conference.steps import Steps
+from ui.conference.stop_send import StopSend
 from ui.icons import get_icon
 from ui.widgets.banner import Banner
 from ui.widgets.buttons import restore_button, show_cancel
@@ -149,7 +150,10 @@ class ConferenceView(ctk.CTkFrame):
         self._phase = Phase.RUNNING
         self._summary_groups: list = []  # the groups the open summary shows
         self._session_lost = False  # by the send: the dead session is not used again until a new login
-        make_topbar(self, "Upload de canhotos", user_name, on_logout, on_back=on_back)
+        self._stop_dialog: StopSend | None = None  # "Parar o envio e sair?", while open (D5)
+        self._exit: Callable[[], None] | None = None  # where "Parar e sair" goes once the invoice under way ends
+        make_topbar(self, "Upload de canhotos", user_name, lambda: self._leave(on_logout),
+                    on_back=(lambda: self._leave(on_back)) if on_back else None)
         main = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
         main.pack(fill="both", expand=True, padx=20, pady=(18, theme.SPACE_LG))
         self._build_header(main)
@@ -202,6 +206,8 @@ class ConferenceView(ctk.CTkFrame):
             "<KeyPress>": self._top.bind("<KeyPress>", self._on_key, add="+"),
             "<KeyRelease>": self._top.bind("<KeyRelease>", self._on_key_release, add="+"),
         }
+        # Closing the window during a send asks first, as Voltar and Sair do (D5); given back on leaving the screen
+        self._top.protocol("WM_DELETE_WINDOW", lambda: self._leave(self._top.destroy))
         self._enter_held = False  # an Enter that already confirmed, until the key is released
         self._open(local_config.work_folder())
 
@@ -1066,6 +1072,7 @@ class ConferenceView(ctk.CTkFrame):
             return
         self._end_send()
         self._refresh_send()
+        self._leave_if_stopped()
 
     def _on_send_session_lost(self) -> None:
         """What was not sent stays in the folder; the user logs in again, as on the other screens."""
@@ -1077,6 +1084,7 @@ class ConferenceView(ctk.CTkFrame):
         self._phase = Phase.STOPPED
         self.banner.show(Tone.ERROR, _SESSION_LOST)
         self._refresh_send()
+        self._leave_if_stopped()
 
     def _pause_send(self) -> None:
         if self._sender is None or self._phase is not Phase.RUNNING:
@@ -1101,6 +1109,54 @@ class ConferenceView(ctk.CTkFrame):
             return
         self.send_view.follow()
         self._start_sender(items)
+
+    def _leave(self, action: Callable[[], None]) -> None:
+        """Voltar, Sair or closing the window: during a send, even paused, it asks first (D5)."""
+        if self._sender is None or self._exit is not None:
+            # During "Parando…" only the window's X gets here: it leaves at once, so a slow portal never holds the app
+            action()
+        elif self._stop_dialog is None:
+            self._stop_dialog = StopSend(
+                # "Pausando…" ends paused too: "Continuar enviando" would promise the opposite
+                self, paused=self._phase in (Phase.PAUSED, Phase.PAUSING), on_stop=lambda: self._stop_and_leave(action),
+                on_close=self._close_stop,
+            )
+
+    def _close_stop(self, focus: bool = True) -> None:
+        if self._stop_dialog is not None:
+            dialog, self._stop_dialog = self._stop_dialog, None
+            dialog.destroy()
+            if focus:
+                self.focus_force()  # the borderless dialog had it: Windows does not give it back by itself
+
+    def _stop_and_leave(self, action: Callable[[], None]) -> None:
+        """Paused, or already over, it leaves at once; otherwise once the invoice under way ends, so its photo is
+        moved before the screen goes."""
+        if self._sender is None:
+            action()
+            return
+        if self._phase is Phase.PAUSED:
+            self._sender.stop()
+            self._end_send()  # what was left in the queue is marked and saved, as when a running send stops
+            action()
+            return
+        self._exit = action
+        self._stop_dialog.stopping()
+        self._sender.stop()
+
+    def _leave_if_stopped(self) -> None:
+        if self._exit is not None:
+            self._exit()
+        else:
+            # The send ended on its own: "Parar o envio e sair?" no longer holds. The focus goes back only with the
+            # app in front, never pulled away from another program
+            self._close_stop(focus=self._in_front())
+
+    def _in_front(self) -> bool:
+        try:
+            return self._top.focus_get() is not None
+        except KeyError:  # a widget Tcl made that tkinter does not know: still inside the window
+            return True
 
     def _open_sent_folder(self) -> None:
         if self._work is not None and self._work.sent_dir.is_dir():
@@ -1263,6 +1319,8 @@ class ConferenceView(ctk.CTkFrame):
         """Voltar, Sair or the old flow: the workers stop and what was reviewed is saved."""
         self._close_compare(back=False)
         self._close_summary(back=False)
+        self._close_stop(focus=False)
+        self._top.protocol("WM_DELETE_WINDOW", self._top.destroy)
         if self._sender is not None:
             self._sender.stop()  # after the invoice under way; its result no longer reaches the gone screen
         if self._current is not None:
