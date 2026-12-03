@@ -73,15 +73,18 @@ class _Mark(tkinter.Canvas):
     def paint(self, state: State) -> None:
         background, _, _, circle, number = _LOOK[state]
         self.configure(bg=background)
-        self._photos = [ImageTk.PhotoImage(_circle(circle, self._size), master=self)]
-        self.itemconfigure(self._circle, image=self._photos[0])
+        # The previous images are let go only at the end: an item still showing a deleted image makes Tk fail
+        # on its next change (going back from step 3 to 2 left the check of step 2 that way)
+        photos = [ImageTk.PhotoImage(_circle(circle, self._size), master=self)]
+        self.itemconfigure(self._circle, image=photos[0])
         if state == "done":
-            self._photos.append(ImageTk.PhotoImage(_check(number, self._check_size), master=self))
-            self.itemconfigure(self._mark, image=self._photos[1], state="normal")
+            photos.append(ImageTk.PhotoImage(_check(number, self._check_size), master=self))
+            self.itemconfigure(self._mark, image=photos[1], state="normal")
             self.itemconfigure(self._number, state="hidden")
         else:
-            self.itemconfigure(self._mark, state="hidden")
+            self.itemconfigure(self._mark, image="", state="hidden")
             self.itemconfigure(self._number, fill=number, state="normal")
+        self._photos = photos
 
 
 class Steps(ctk.CTkFrame):
