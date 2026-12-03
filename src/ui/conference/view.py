@@ -499,7 +499,10 @@ class ConferenceView(ctk.CTkFrame):
         self.list.show(rows, empty, self._checked, self._current)
         self._update_batch_bar()
         # Not during a read: the ready photos could still change under the summary
-        self.bottom.update_summary(self._batch.summary(), can_send=not self._loading and self._work is not None)
+        # Not with the session lost by a send: it would fail at once and mark every ready photo as a failure
+        self.bottom.update_summary(
+            self._batch.summary(), can_send=not self._loading and self._work is not None and not self._session_lost,
+        )
         if not self._loading and self._work is not None:
             count = len(self._batch.visible())  # discarded photos left the folder
             self.btn_folder.configure(text=self._folder_label(f"{count} foto" if count == 1 else f"{count} fotos"))
@@ -933,7 +936,8 @@ class ConferenceView(ctk.CTkFrame):
 
     def _open_summary(self) -> None:
         """"Enviar N canhotos": what is typed is applied first, then the summary by delivery date (R1)."""
-        if self._loading or self._work is None or self._compare is not None or self._summary is not None:
+        if (self._loading or self._work is None or self._compare is not None or self._summary is not None
+                or self._session_lost):
             return
         if self._current is not None and not self.panel.fields.commit_pending():
             return
@@ -1123,6 +1127,8 @@ class ConferenceView(ctk.CTkFrame):
         self._leave_send()
         self.bottom.pack(side="bottom", fill="x")
         self._show_folder(self._work)
+        if self._session_lost:
+            self.banner.show(Tone.ERROR, _SESSION_LOST)  # the checks stay off until a new login
 
     # ------------------------------------------------------------------
     # KEYBOARD (R16)
