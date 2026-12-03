@@ -1,9 +1,10 @@
 import dataclasses
 import logging
 import math
+import os
 import threading
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from tkinter import filedialog
 from typing import Callable
@@ -27,8 +28,9 @@ from conference.labels import (
 from conference.keys import Confirm, PickDate, Step, Undo, key_action
 from conference.lookup import apply_answer, system_notice, to_check
 from conference.nfe import NfeError, parse_nfe
-from conference.photo import Photo
-from conference.send import already_sent, groups
+from conference.photo import LastSend, Photo
+from conference.send import Result, already_sent, groups, send_items
+from conference.send_run import Phase, SendRun
 from ui import theme
 from ui.conference.batch_bar import BatchBar
 from ui.conference.bottom_bar import BottomBar
@@ -38,6 +40,7 @@ from ui.conference.photo_list import PhotoList
 from ui.conference.photo_fields import Field
 from ui.conference.photo_panel import PhotoPanel
 from ui.conference.send_summary import SendSummary
+from ui.conference.send_view import SendView
 from ui.conference.steps import Steps
 from ui.icons import get_icon
 from ui.widgets.banner import Banner
@@ -47,6 +50,7 @@ from ui.widgets.topbar import make_topbar
 from ui.workers.images import ImageWorker, Prepared
 from ui.workers.load import LoadWorker
 from ui.workers.portal import PortalWorker
+from ui.workers.send import SendWorker
 from utils.status import Tone
 
 logger = logging.getLogger(__name__)
@@ -140,6 +144,9 @@ class ConferenceView(ctk.CTkFrame):
         self._images: ImageWorker | None = None  # one per work folder, stopped when it changes or on leaving
         self._compare: CompareDialog | None = None  # "Comparar as duas", while open (R19)
         self._summary: SendSummary | None = None  # the summary before sending, while open (R1 of Etapa 7)
+        self._run: SendRun | None = None  # the send on screen (step 3), from "Enviar" until Voltar / Novo lote
+        self._sender: SendWorker | None = None  # while it runs
+        self._phase = Phase.RUNNING
         make_topbar(self, "Upload de canhotos", user_name, on_logout, on_back=on_back)
         main = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
         main.pack(fill="both", expand=True, padx=20, pady=(18, theme.SPACE_LG))
@@ -149,6 +156,11 @@ class ConferenceView(ctk.CTkFrame):
         self.bottom = BottomBar(main, on_legacy=on_legacy, on_send=self._open_summary)
         self.bottom.pack(side="bottom", fill="x")
         self.empty = EmptyState(main, on_pick=self._pick_folder)
+        # Step 3, in place of the review while a send is on screen
+        self.send_view = SendView(
+            main, on_pause=self._pause_send, on_resume=self._resume_send, on_retry=self._retry_send,
+            on_open_sent=self._open_sent_folder, on_back=self._back_to_review, on_new_batch=self._new_batch,
+        )
         # The list on the left, at a fixed width as in the design, and the open photo on the right. On a narrow
         # window the list gives up some width, or the panel's fields would be cut (#81)
         self.content = ctk.CTkFrame(main, fg_color=theme.TRANSPARENT)
@@ -346,7 +358,8 @@ class ConferenceView(ctk.CTkFrame):
             self._reload_if_changed()
 
     def _reload_if_changed(self) -> None:
-        if self._work is None or self._loading:
+        # Not during a send: the worker moves the photos out, and the review follows its results instead
+        if self._work is None or self._loading or self._run is not None:
             return
         if not self._work.inputs_dir.is_dir():
             # Gone for a moment (deleted, drive away): reloading would empty the review and save it empty.
@@ -936,7 +949,139 @@ class ConferenceView(ctk.CTkFrame):
             self._back_from_compare()
 
     def _send_from_summary(self) -> None:
-        self._close_summary()
+        """"Enviar": the review gives way to step 3 and the worker starts with the groups as they are now."""
+        self._close_summary(back=False)
+        found, _ = groups(self._batch)
+        if self._loading or self._work is None or not found:
+            self._back_from_compare()
+            return
+        self._save()
+        items = send_items(self._batch, found)
+        self._run = SendRun(found, items, self._work.root)
+        self.banner.hide()
+        self.content.pack_forget()
+        self.bottom.pack_forget()
+        # Nothing may change the folder while photos are moved out of it
+        self.btn_add.pack_forget()
+        self.btn_folder.pack_forget()
+        self.steps.set_active(3)
+        self.send_view.start(self._run)
+        self.send_view.pack(fill="both", expand=True, pady=(0, 14))
+        self._start_sender(items)
+
+    def _start_sender(self, items) -> None:
+        self._phase = Phase.RUNNING
+        self._sender = SendWorker(
+            self._session, self._work, items, relogin=self._relogin, after_fn=self.after,
+            on_result=self._on_send_result, on_done=self._on_send_done, on_session_lost=self._on_send_session_lost,
+            on_paused=self._on_send_paused,
+        )
+        self._sender.start()
+        self._refresh_send()
+
+    def _refresh_send(self) -> None:
+        visible = self._batch.visible()
+        self.send_view.refresh(
+            self._phase, remaining=len(visible), has_sent_folder=self._work.sent_dir.is_dir(),
+            pending=self._batch.summary().pending,
+        )
+
+    def _on_send_result(self, result: Result) -> None:
+        """Each answer reaches the review at once (R6): a photo that left the folder leaves the list, one that
+        stayed keeps the result to show, and the progress is saved."""
+        if self._destroyed or self._run is None:
+            return
+        self._run.record(result)
+        name = result.item.name
+        if name in {photo.name for photo in self._batch.visible()}:
+            if result.outcome.moves and result.filed is not None:
+                self._batch.drop([name])
+                if self._images is not None:
+                    self._images.forget(name)
+            else:
+                self._batch.photo(name).last_send = LastSend(result.outcome.label, result.detail, datetime.now())
+            self._schedule_save()
+            self._render()
+        self._refresh_send()
+
+    def _on_send_paused(self) -> None:
+        if self._destroyed or self._sender is None:
+            return
+        self._phase = Phase.PAUSED
+        self._refresh_send()
+
+    def _on_send_done(self) -> None:
+        if self._destroyed or self._run is None:
+            return
+        self._sender = None
+        self._phase = Phase.DONE
+        self._save()
+        self._refresh_send()
+
+    def _on_send_session_lost(self) -> None:
+        """What was not sent stays in the folder; the user logs in again, as on the other screens."""
+        if self._destroyed or self._run is None:
+            return
+        self._sender = None
+        self._phase = Phase.DONE
+        self._save()
+        self.banner.show(Tone.ERROR, _SESSION_LOST)
+        self._refresh_send()
+
+    def _pause_send(self) -> None:
+        if self._sender is None or self._phase is not Phase.RUNNING:
+            return
+        self._sender.pause()
+        self._phase = Phase.PAUSING
+        self._refresh_send()
+
+    def _resume_send(self) -> None:
+        if self._sender is None or self._phase is not Phase.PAUSED:
+            return
+        self._phase = Phase.RUNNING
+        self._sender.resume()
+        self._refresh_send()
+
+    def _retry_send(self) -> None:
+        """"Tentar de novo": only the failures, each starting with a new lookup (D4)."""
+        if self._run is None or self._sender is not None:
+            return
+        items = self._run.retry()
+        if not items:
+            return
+        self.send_view.follow()
+        self._start_sender(items)
+
+    def _open_sent_folder(self) -> None:
+        if self._work is not None and self._work.sent_dir.is_dir():
+            os.startfile(self._work.sent_dir)
+
+    def _leave_send(self) -> None:
+        self._run = None
+        self.send_view.pack_forget()
+        self.banner.hide()
+
+    def _back_to_review(self) -> None:
+        """"Voltar às N pendentes": the review of what stayed, as it was left."""
+        if self._sender is not None:
+            return
+        self._leave_send()
+        self.steps.set_active(2)
+        self.btn_add.pack(side="right")
+        self.btn_folder.pack(side="right", padx=(0, theme.SPACE_SM))
+        self.bottom.pack(side="bottom", fill="x")
+        self.content.pack(fill="both", expand=True, pady=(0, 14))
+        self._on_chip(Chip.ALL.name)
+        self._render()
+        self._reload_if_changed()
+
+    def _new_batch(self) -> None:
+        """"Novo lote": the folder is read again, with whatever was dropped in it meanwhile."""
+        if self._sender is not None or self._work is None:
+            return
+        self._leave_send()
+        self.bottom.pack(side="bottom", fill="x")
+        self._show_folder(self._work)
 
     # ------------------------------------------------------------------
     # KEYBOARD (R16)
@@ -944,8 +1089,9 @@ class ConferenceView(ctk.CTkFrame):
 
     def _on_key(self, event) -> str | None:
         """↑/↓, 1–9 and Enter out of the fields; in a field only Enter (apply and confirm) and Esc (undo)."""
-        if self._destroyed or self._current is None or self._compare is not None or self._summary is not None:
-            return None  # with a dialog open, the review waits (it takes the keys once its grab is set)
+        if (self._destroyed or self._current is None or self._compare is not None or self._summary is not None
+                or self._run is not None):
+            return None  # with a dialog open or the send on screen, the review waits
         field = self.panel.fields.focused_field()
         modified = bool(event.state & (_CONTROL | _ALT))
         action = key_action(event.keysym, in_field=field is not None, modified=modified)
@@ -1042,6 +1188,8 @@ class ConferenceView(ctk.CTkFrame):
         """Voltar, Sair or the old flow: the workers stop and what was reviewed is saved."""
         self._close_compare(back=False)
         self._close_summary(back=False)
+        if self._sender is not None:
+            self._sender.stop()  # after the invoice under way; its result no longer reaches the gone screen
         if self._current is not None:
             # A value typed but not applied is saved too; once _destroyed is set, a FocusOut during the teardown
             # does nothing. A refused one is lost: the screen is closing and there is nowhere to show it.

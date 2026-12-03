@@ -25,7 +25,7 @@ def sent(item, day=None, notice=None, folder="enviados"):
 class TestProgress:
     def test_nothing_answered_yet(self):
         send = run()
-        assert (send.finished, send.total, send.totals()) == (0, 3, (0, 0, 0))
+        assert (send.dates, send.finished, send.total, send.totals()) == (2, 0, 3, (0, 0, 0))
         assert send.current == A and send.current_group == 0
 
     def test_each_answer_moves_the_queue(self):

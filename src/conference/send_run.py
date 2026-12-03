@@ -70,6 +70,11 @@ class SendRun:
         self._results: dict[str, Result] = {}
 
     @property
+    def dates(self) -> int:
+        """How many cards: one per delivery date."""
+        return len(self._groups)
+
+    @property
     def total(self) -> int:
         return len(self._items)
 
