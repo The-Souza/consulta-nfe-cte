@@ -153,7 +153,7 @@ class ConferenceView(ctk.CTkFrame):
         main = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
         main.pack(fill="both", expand=True, padx=20, pady=(18, theme.SPACE_LG))
         self._build_header(main)
-        self.banner = Banner(main, theme.BG)
+        self.banner = Banner(main, theme.BG, rounded=True)
         self.banner.pack(fill="x", pady=(0, theme.SPACE_SM))
         self.bottom = BottomBar(main, on_legacy=on_legacy, on_send=self._open_summary)
         self.bottom.pack(side="bottom", fill="x")

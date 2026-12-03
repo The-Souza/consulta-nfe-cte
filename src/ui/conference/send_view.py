@@ -133,9 +133,19 @@ class SendView(ctk.CTkFrame):
         self._new_batch = button("Novo lote", on_new_batch, primary=True)
         self._back = button("", on_back)
         self._open_sent = button("Abrir pasta enviados", on_open_sent)
-        self._retry = button("Tentar de novo", on_retry)
-        self._failed = ctk.CTkLabel(self._footer, text="", anchor="w", text_color=theme.STATUS["connection"][0],
-                                    font=theme.font(theme.FONT_SIZE_BODY))
+        # The failures in an orange box, with "Tentar de novo" inside it, as in the design
+        strong, background = theme.STATUS["connection"]
+        soft, line, _ = theme.BANNER["connection"]
+        self._failed = ctk.CTkFrame(self._footer, height=38, corner_radius=theme.RADIUS_INPUT, border_width=1,
+                                    fg_color=background, border_color=line)
+        self._failed_text = ctk.CTkLabel(self._failed, text="", anchor="w", height=20, text_color=soft,
+                                         font=theme.font(theme.FONT_SIZE_BODY))
+        self._failed_text.pack(side="left", padx=(12, 0), pady=8)
+        self._retry = ctk.CTkButton(
+            self._failed, text="Tentar de novo", width=0, height=28, corner_radius=theme.RADIUS_INPUT - 2,
+            fg_color=strong, hover_color=soft, text_color=theme.BG, font=theme.font(theme.FONT_SIZE_SM, "bold"),
+            command=on_retry,
+        )
 
     def _build_cards(self, body) -> None:
         column = ctk.CTkFrame(body, fg_color=theme.TRANSPARENT, width=_CARDS_WIDTH)
@@ -143,8 +153,10 @@ class SendView(ctk.CTkFrame):
         column.pack_propagate(False)
         ctk.CTkLabel(column, text="Um envio por data de entrega", anchor="w", height=18, text_color=theme.TEXT_LABEL,
                      font=theme.font(theme.FONT_SIZE_SM, "bold")).pack(fill="x", pady=(0, theme.SPACE_SM))
+        # No corner radius: CTk pads the content by it, and the cards would not line up with the title above
         self._card_list = ctk.CTkScrollableFrame(
-            column, fg_color=theme.TRANSPARENT, scrollbar_button_color=theme.SCROLLBAR_BUTTON,
+            column, fg_color=theme.TRANSPARENT, corner_radius=0, border_width=0,
+            scrollbar_button_color=theme.SCROLLBAR_BUTTON,
             scrollbar_button_hover_color=theme.SCROLLBAR_BUTTON_HOVER,
         )
         self._card_list.pack(fill="both", expand=True)
@@ -154,7 +166,8 @@ class SendView(ctk.CTkFrame):
     def _build_table(self, body) -> None:
         card = ctk.CTkFrame(body, fg_color=theme.SURFACE, corner_radius=theme.RADIUS_CARD, border_width=1,
                             border_color=theme.BORDER)
-        card.pack(side="left", fill="both", expand=True, padx=(theme.SPACE_LG, 0))
+        # The cards' scrollbar keeps its width even when idle: with it, the gap is the design's 16 px
+        card.pack(side="left", fill="both", expand=True, padx=(theme.SPACE_XS, 0))
         self._table_title = ctk.CTkLabel(card, text="", anchor="w", height=20, text_color=theme.TEXT,
                                          font=theme.font(theme.FONT_SIZE_BODY, "bold"))
         self._table_title.pack(fill="x", padx=theme.SPACE_LG, pady=(14, 6))
@@ -198,7 +211,7 @@ class SendView(ctk.CTkFrame):
         self._cards = []
         for index in range(run.dates):
             card = _DateCard(self._card_list, on_pick=lambda index=index: self._pick(index))
-            card.pack(fill="x", pady=(0, theme.SPACE_SM), padx=(0, theme.SPACE_XS))
+            card.pack(fill="x", pady=(0, theme.SPACE_SM))
             self._cards.append(card)
         self._selected = 0
         self._follow = True
@@ -284,9 +297,10 @@ class SendView(ctk.CTkFrame):
             self._back.pack(side="right", padx=(0, theme.SPACE_SM))
         if has_sent_folder:
             self._open_sent.pack(side="right", padx=(0, theme.SPACE_SM))
-        if run.can_retry:
-            self._retry.pack(side="right", padx=(0, theme.SPACE_SM))
         text = fail_text(run.failed_nfes())
         if text:
-            self._failed.configure(text=text)
-            self._failed.pack(side="left", fill="x", expand=True)
+            self._failed_text.configure(text=text)
+            self._failed.pack(side="left")
+            self._failed_text.pack_configure(padx=(12, 0) if run.can_retry else 12)
+            if run.can_retry:
+                self._retry.pack(side="left", padx=(10, 5))

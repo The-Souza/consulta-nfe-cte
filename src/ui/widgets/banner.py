@@ -13,11 +13,15 @@ class Banner:
     main action). Starts hidden.
 
     It lives in a slot that stays packed, so showing it again keeps its place among its siblings.
-    `bg` is the parent's color: the empty slot is 1 px tall and must not show."""
+    `bg` is the parent's color: the empty slot is 1 px tall and must not show. `rounded`: a box with round
+    corners and a border all around, as on the upload screen; otherwise a strip with a line under it, as at the
+    top of a card."""
 
-    def __init__(self, parent, bg: str):
+    def __init__(self, parent, bg: str, rounded: bool = False):
+        self._rounded = rounded
         self._slot = tkinter.Frame(parent, bg=bg, height=0, bd=0, highlightthickness=0)
-        self._bar = ctk.CTkFrame(self._slot, corner_radius=0, height=44)
+        self._bar = ctk.CTkFrame(self._slot, corner_radius=theme.RADIUS_INPUT if rounded else 0, height=44,
+                                 border_width=1 if rounded else 0, bg_color=bg)
         self._icon = ctk.CTkLabel(self._bar, text="", width=16)
         self._text = ctk.CTkLabel(
             self._bar, text="", anchor="w", justify="left", font=theme.font(theme.FONT_SIZE_BODY),
@@ -50,7 +54,7 @@ class Banner:
         as an outline (e.g. "Limpar filtro")."""
         strong, bg_color = theme.STATUS[tone.value]
         soft, line, outline = theme.BANNER[tone.value]
-        self._bar.configure(fg_color=bg_color)
+        self._bar.configure(fg_color=bg_color, border_color=line)
         self._line.configure(bg=line)
 
         self._icon.pack_forget()
@@ -79,7 +83,8 @@ class Banner:
         self._text.pack(side="left", fill="x", expand=True, padx=theme.SPACE_MD, pady=theme.SPACE_SM)
 
         self._bar.pack(fill="x")
-        self._line.pack(fill="x")
+        if not self._rounded:
+            self._line.pack(fill="x")
         self._wrap_text()
 
     def hide(self) -> None:
