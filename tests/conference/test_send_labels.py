@@ -7,6 +7,7 @@ from conference.send_labels import (
     already_sent_note,
     fail_text,
     group_line,
+    back_text,
     headline,
     pending_note,
     subline,
@@ -60,6 +61,15 @@ def test_headline(phase, failed, text):
 ])
 def test_subline(phase, remaining, text):
     assert subline(phase, remaining) == text
+
+
+@pytest.mark.parametrize("pending, text", [
+    (2, "Voltar às 2 pendentes"),
+    (1, "Voltar à 1 pendente"),
+    (0, "Voltar à conferência"),  # only failures stayed
+])
+def test_back_text(pending, text):
+    assert back_text(pending) == text
 
 
 @pytest.mark.parametrize("totals, text", [

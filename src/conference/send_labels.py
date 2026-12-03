@@ -39,6 +39,13 @@ def headline(phase: Phase, failed: int) -> str:
     return f"Envio concluído, com {_plural(failed, 'falha', 'falhas')}" if failed else "Envio concluído"
 
 
+def back_text(pending: int) -> str:
+    """The way back to the review at the end: to the pending photos, or to the failures when only they stayed."""
+    if not pending:
+        return "Voltar à conferência"
+    return "Voltar à 1 pendente" if pending == 1 else f"Voltar às {pending} pendentes"
+
+
 def subline(phase: Phase, remaining: int) -> str | None:
     """Below the headline: a warning while it runs, and at the end what stays in the review."""
     if phase not in (Phase.DONE, Phase.STOPPED):

@@ -9,7 +9,7 @@ from typing import Callable
 
 import customtkinter as ctk
 
-from conference.send_labels import fail_text, headline, subline, totals_text
+from conference.send_labels import back_text, fail_text, headline, subline, totals_text
 from conference.send_run import Phase, SendRun
 from ui import theme
 from ui.icons import get_icon
@@ -50,7 +50,7 @@ class _DateCard(ctk.CTkFrame):
                                     font=theme.font(theme.FONT_SIZE_SM))
         self._detail.pack(fill="x", padx=14, pady=(theme.SPACE_SM, 12))
         for widget in (self, top, self._dot, self._day, self._state, self._bar, self._detail):
-            widget.bind("<Button-1>", lambda _event: on_pick(), add="+")
+            widget.bind("<Button-1>", lambda *_: on_pick(), add="+")
 
     def show(self, card, selected: bool) -> None:
         # A date with failures in the orange of the design, the same in the dot, the text and the bar
@@ -260,7 +260,7 @@ class SendView(ctk.CTkFrame):
                                   state="disabled" if phase is Phase.PAUSING else "normal")
         self._draw_cards()
         self._draw_table()
-        self._draw_footer(done, run, has_sent_folder, pending)
+        self._draw_footer(done, run, has_sent_folder, pending, remaining)
 
     def _draw_cards(self) -> None:
         for index, card in enumerate(self._cards):
@@ -283,7 +283,7 @@ class SendView(ctk.CTkFrame):
         if current is not None and self._follow:
             self._tree.see(current)
 
-    def _draw_footer(self, done: bool, run: SendRun, has_sent_folder: bool, pending: int) -> None:
+    def _draw_footer(self, done: bool, run: SendRun, has_sent_folder: bool, pending: int, remaining: int) -> None:
         for widget in (self._new_batch, self._back, self._open_sent, self._retry, self._failed):
             widget.pack_forget()
         if not done:
@@ -292,8 +292,9 @@ class SendView(ctk.CTkFrame):
         # Before the body, so a short window squeezes the table, never the buttons
         self._footer.pack(fill="x", side="bottom", pady=(theme.SPACE_LG, 0), before=self._body)
         self._new_batch.pack(side="right")
-        if pending:
-            self._back.configure(text=f"Voltar às {pending} pendentes" if pending > 1 else "Voltar à 1 pendente")
+        # Back whenever photos stayed in the review: the pending ones, or only the failures
+        if remaining:
+            self._back.configure(text=back_text(pending))
             self._back.pack(side="right", padx=(0, theme.SPACE_SM))
         if has_sent_folder:
             self._open_sent.pack(side="right", padx=(0, theme.SPACE_SM))
