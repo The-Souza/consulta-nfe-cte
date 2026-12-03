@@ -1117,7 +1117,8 @@ class ConferenceView(ctk.CTkFrame):
             action()
         elif self._stop_dialog is None:
             self._stop_dialog = StopSend(
-                self, paused=self._phase is Phase.PAUSED, on_stop=lambda: self._stop_and_leave(action),
+                # "Pausando…" ends paused too: "Continuar enviando" would promise the opposite
+                self, paused=self._phase in (Phase.PAUSED, Phase.PAUSING), on_stop=lambda: self._stop_and_leave(action),
                 on_close=self._close_stop,
             )
 
@@ -1147,7 +1148,15 @@ class ConferenceView(ctk.CTkFrame):
         if self._exit is not None:
             self._exit()
         else:
-            self._close_stop()  # the send ended on its own: "Parar o envio e sair?" no longer holds
+            # The send ended on its own: "Parar o envio e sair?" no longer holds. The focus goes back only with the
+            # app in front, never pulled away from another program
+            self._close_stop(focus=self._in_front())
+
+    def _in_front(self) -> bool:
+        try:
+            return self._top.focus_get() is not None
+        except KeyError:  # a widget Tcl made that tkinter does not know: still inside the window
+            return True
 
     def _open_sent_folder(self) -> None:
         if self._work is not None and self._work.sent_dir.is_dir():
