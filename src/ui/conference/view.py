@@ -296,15 +296,7 @@ class ConferenceView(ctk.CTkFrame):
             self._images.stop()
         self._images = ImageWorker(after_fn=self.after, on_ready=self._on_images)
         self._images.start()
-        if self._portal is not None:
-            self._portal.stop()
-            self._portal = None
-        if self._session is not None and self._relogin is not None:
-            self._portal = PortalWorker(
-                self._session, self._relogin, after_fn=self.after, on_result=self._on_answer,
-                on_session_lost=self._on_session_lost,
-            )
-            self._portal.start()
+        self._start_portal()
         # A failed save of the previous folder must not carry over: saving the still empty batch would wipe
         # this folder's progress.
         self._dirty = False
@@ -318,6 +310,18 @@ class ConferenceView(ctk.CTkFrame):
         self.empty.pack_forget()
         self.content.pack(fill="both", expand=True, pady=(0, 14))
         self._read_folder(progress.load(work.inputs_dir))
+
+    def _start_portal(self) -> None:
+        """A new worker for the invoice checks (R14); none without a session."""
+        if self._portal is not None:
+            self._portal.stop()
+            self._portal = None
+        if self._session is not None and self._relogin is not None:
+            self._portal = PortalWorker(
+                self._session, self._relogin, after_fn=self.after, on_result=self._on_answer,
+                on_session_lost=self._on_session_lost,
+            )
+            self._portal.start()
 
     def _folder_label(self, detail: str) -> str:
         return f" {self._work.root.name}  ·  {detail}"
@@ -358,8 +362,9 @@ class ConferenceView(ctk.CTkFrame):
             self._reload_if_changed()
 
     def _reload_if_changed(self) -> None:
-        # Not during a send: the worker moves the photos out, and the review follows its results instead
-        if self._work is None or self._loading or self._run is not None:
+        # Not during a send: the worker moves the photos out, and the review follows its results instead. Nor
+        # under the summary: its "Enviar" sends what it shows; closing it checks the folder again
+        if self._work is None or self._loading or self._run is not None or self._summary is not None:
             return
         if not self._work.inputs_dir.is_dir():
             # Gone for a moment (deleted, drive away): reloading would empty the review and save it empty.
@@ -934,8 +939,14 @@ class ConferenceView(ctk.CTkFrame):
         if not found:
             self._render()  # the value just applied left nothing ready: the button follows
             return
+        try:
+            index = self._work.sent_index()
+        except OSError:
+            # Only a note in the summary: a folder that cannot be read must not keep the send from opening
+            logger.warning("Could not list the sent folders of %s", self._work.root, exc_info=True)
+            index = {}
         self._summary = SendSummary(
-            self, found, pending, already_sent(self._batch, self._work.sent_index()),
+            self, found, pending, already_sent(self._batch, index),
             on_send=self._send_from_summary, on_close=self._close_summary,
         )
 
@@ -956,6 +967,10 @@ class ConferenceView(ctk.CTkFrame):
             self._back_from_compare()
             return
         self._save()
+        # One thread on the portal at a time: two at once would both log in again when the token expires
+        if self._portal is not None:
+            self._portal.stop()
+            self._portal = None
         items = send_items(self._batch, found)
         self._run = SendRun(found, items, self._work.root)
         self.banner.hide()
@@ -992,17 +1007,29 @@ class ConferenceView(ctk.CTkFrame):
         if self._destroyed or self._run is None:
             return
         self._run.record(result)
-        name = result.item.name
-        if name in {photo.name for photo in self._batch.visible()}:
-            if result.outcome.moves and result.filed is not None:
-                self._batch.drop([name])
-                if self._images is not None:
-                    self._images.forget(name)
-            else:
-                self._batch.photo(name).last_send = LastSend(result.outcome.label, result.detail, datetime.now())
-            self._schedule_save()
-            self._render()
+        self._apply_result(result)
         self._refresh_send()
+
+    def _apply_result(self, result: Result) -> None:
+        name = result.item.name
+        if name not in {photo.name for photo in self._batch.visible()}:
+            return
+        if result.outcome.moves and result.filed is not None:
+            self._batch.drop([name])
+            if self._images is not None:
+                self._images.forget(name)
+        else:
+            self._batch.photo(name).last_send = LastSend(result.outcome.label, result.detail, datetime.now())
+        self._schedule_save()
+        self._render()
+
+    def _end_send(self) -> None:
+        """What was left in the queue never reached the portal: it shows as a failure to try again."""
+        self._sender = None
+        self._phase = Phase.DONE
+        for result in self._run.interrupt():
+            self._apply_result(result)
+        self._save()
 
     def _on_send_paused(self) -> None:
         if self._destroyed or self._sender is None:
@@ -1013,18 +1040,14 @@ class ConferenceView(ctk.CTkFrame):
     def _on_send_done(self) -> None:
         if self._destroyed or self._run is None:
             return
-        self._sender = None
-        self._phase = Phase.DONE
-        self._save()
+        self._end_send()
         self._refresh_send()
 
     def _on_send_session_lost(self) -> None:
         """What was not sent stays in the folder; the user logs in again, as on the other screens."""
         if self._destroyed or self._run is None:
             return
-        self._sender = None
-        self._phase = Phase.DONE
-        self._save()
+        self._end_send()
         self.banner.show(Tone.ERROR, _SESSION_LOST)
         self._refresh_send()
 
@@ -1073,6 +1096,8 @@ class ConferenceView(ctk.CTkFrame):
         self.content.pack(fill="both", expand=True, pady=(0, 14))
         self._on_chip(Chip.ALL.name)
         self._render()
+        self._start_portal()
+        self._check_portal(self._batch.visible())
         self._reload_if_changed()
 
     def _new_batch(self) -> None:

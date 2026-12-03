@@ -64,6 +64,29 @@ class TestRetry:
         assert not send.can_retry and send.retry() == []
 
 
+class TestInterrupted:
+    def test_what_was_left_counts_as_a_failure_to_try_again(self):
+        # Session lost on the second invoice: the rest never reached the portal
+        send = run()
+        send.record(sent(A))
+        left = send.interrupt()
+        assert [result.item for result in left] == [B, C]
+        assert all(result.outcome is Outcome.CONNECTION for result in left)
+        assert send.finished == 3 and send.totals() == (1, 0, 2) and send.failed_nfes() == [8, 9]
+        assert send.can_retry and send.retry() == [B, C]
+
+    def test_the_row_says_the_send_stopped(self):
+        send = run()
+        send.interrupt()
+        assert send.rows(0, Phase.DONE)[0].detail == "o envio parou antes desta NF-e · continua na pasta"
+
+    def test_nothing_left(self):
+        send = run()
+        for item in (A, B, C):
+            send.record(sent(item))
+        assert send.interrupt() == []
+
+
 class TestCards:
     def test_waiting(self):
         assert run().card(1, Phase.RUNNING) == Card("15/11/2026", "Na fila", Tone.NEUTRAL, 0, 1, "1 canhoto")

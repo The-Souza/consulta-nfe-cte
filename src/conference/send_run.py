@@ -52,6 +52,7 @@ _TONES = {
     Outcome.CONNECTION: Tone.CONNECTION,
 }
 _STAYS = " · continua na pasta"
+_INTERRUPTED = "o envio parou antes desta NF-e"
 
 
 def _plural(count: int, one: str, many: str) -> str:
@@ -119,6 +120,15 @@ class SendRun:
         self._queue = again
         return again
 
+    def interrupt(self) -> list[Result]:
+        """The send ended before the queue did (session lost, an error): what was left never reached the portal
+        and counts as a connection failure, so the end text and "Tentar de novo" cover it."""
+        left = [Result(item, Outcome.CONNECTION, detail=_INTERRUPTED)
+                for item in self._queue if item.name not in self._results]
+        for result in left:
+            self.record(result)
+        return left
+
     def card(self, index: int, phase: Phase) -> Card:
         group = self._groups[index]
         results = [self._results[name] for name in group.names if name in self._results]
@@ -166,4 +176,4 @@ class SendRun:
             return f"o portal não encontrou a NF-e{_STAYS}"
         if outcome is Outcome.REFUSED:
             return f"{result.detail or 'o portal recusou a imagem'}{_STAYS}"
-        return f"o portal não respondeu{_STAYS}"
+        return f"{result.detail or 'o portal não respondeu'}{_STAYS}"
