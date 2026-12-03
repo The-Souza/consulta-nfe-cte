@@ -59,6 +59,12 @@ def groups(batch: Batch) -> tuple[list[Group], int]:
     return [Group(day, tuple(names)) for day, names in sorted(by_day.items())], pending
 
 
+def already_sent(batch: Batch, index: dict[int, date]) -> int:
+    """How many ready photos have an invoice already in enviados/ or ja-aprovadas/ (R2): told in the summary,
+    never held back, since the portal decides."""
+    return sum(1 for photo, status in batch.rows() if status is Status.READY and photo.nfe in index)
+
+
 def before_upload(oid: str | None, status: str) -> Outcome | None:
     """The answer of the lookup: an outcome that ends the invoice, or None when it is PENDENTE and the image
     goes (R4)."""

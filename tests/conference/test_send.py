@@ -7,6 +7,7 @@ from conference.photo import Photo, SystemInfo
 from conference.send import (
     Group,
     Outcome,
+    already_sent,
     before_upload,
     date_notice,
     groups,
@@ -57,6 +58,19 @@ class TestGroups:
     def test_nothing_ready(self):
         assert groups(Batch([p("a", 1, D14, confirmed=False)])) == ([], 1)
         assert groups(Batch()) == ([], 0)
+
+
+class TestAlreadySent:
+    def test_counts_the_ready_photos_whose_invoice_was_filed(self):
+        batch = Batch([p("a", 1, D14), p("b", 2, D14), p("c", 3, D15)])
+        assert already_sent(batch, {1: D13, 3: D13, 9: D13}) == 2
+
+    def test_photos_that_are_not_ready_do_not_count(self):
+        batch = Batch([p("a", 1, D14, confirmed=False), p("gone", 2, D14, discarded=True)])
+        assert already_sent(batch, {1: D13, 2: D13}) == 0
+
+    def test_nothing_filed(self):
+        assert already_sent(Batch([p("a", 1, D14)]), {}) == 0
 
 
 class TestBeforeUpload:
