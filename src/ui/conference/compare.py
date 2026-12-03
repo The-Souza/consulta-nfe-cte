@@ -98,7 +98,7 @@ class CompareDialog(Modal):
     def _build(self, nfe: int, photos, on_keep, on_wrong) -> None:
         (_, first, _), (_, second, _) = photos
         best = sharper(first, second)
-        main = ctk.CTkFrame(self.dialog, fg_color=theme.TRANSPARENT)
+        main = ctk.CTkFrame(self.card, fg_color=theme.TRANSPARENT)
         main.pack(fill="both", expand=True, padx=theme.SPACE_XL, pady=theme.SPACE_XL)
         self._build_header(main, nfe)
         self._build_footer(main)

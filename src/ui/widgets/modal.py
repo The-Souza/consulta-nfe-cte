@@ -6,10 +6,11 @@ from typing import Callable
 import customtkinter as ctk
 
 from ui import theme
-from ui.titlebar import round_corners
 
 MARGIN = 24  # between the dialog and the edges of the app window
 _BACKDROP_ALPHA = 0.65
+_RADIUS = 14
+_SEE_THROUGH = theme.SEE_THROUGH
 _GRAB_RETRY_MS = 50
 
 
@@ -18,7 +19,7 @@ class Modal:
     window, and the dialog another one above it. Both follow the app window when it moves or is resized.
 
     The screen behind takes no input while it is open; Esc, Alt+F4 and `close()` call `on_close`. A subclass
-    builds its content in `self.dialog`, then calls `show()`; `layout()` gives the dialog's size."""
+    builds its content in `self.card`, then calls `show()`; `layout()` gives the dialog's size."""
 
     def __init__(self, parent, on_close: Callable[[], None]):
         self._top = parent.winfo_toplevel()
@@ -31,9 +32,15 @@ class Modal:
         self._backdrop.attributes("-alpha", _BACKDROP_ALPHA)
         self._backdrop.transient(self._top)
 
-        self.dialog = ctk.CTkToplevel(self._top, fg_color=theme.SURFACE)
+        # The corners Windows 11 rounds on request do not show on this borderless window: the window is see-through
+        # and the card inside it draws its own round corners and border
+        self.dialog = ctk.CTkToplevel(self._top, fg_color=_SEE_THROUGH)
         self.dialog.withdraw()
         self.dialog.overrideredirect(True)
+        self.dialog.attributes("-transparentcolor", _SEE_THROUGH)
+        self.card = ctk.CTkFrame(self.dialog, fg_color=theme.SURFACE, bg_color=_SEE_THROUGH, corner_radius=_RADIUS,
+                                 border_width=1, border_color=theme.BORDER_INPUT)
+        self.card.pack(fill="both", expand=True)
         # Owned by the backdrop, so Windows always keeps it above: a click on the dark area must not raise the
         # backdrop over the dialog
         self.dialog.transient(self._backdrop)
@@ -52,7 +59,6 @@ class Modal:
         self._place()
         self._backdrop.deiconify()
         self.dialog.deiconify()
-        round_corners(self.dialog, theme.BORDER_INPUT)
         self.dialog.lift()
         # The app window's own changes only: its widgets' <Configure> reach this binding too
         self._follow = self._top.bind(

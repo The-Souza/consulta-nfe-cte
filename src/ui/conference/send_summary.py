@@ -9,6 +9,7 @@ from conference.send import Group
 from conference.send_labels import already_sent_note, group_line, pending_note, summary_title
 from ui import theme
 from ui.widgets.modal import MARGIN, Modal
+from ui.widgets.scrollbar import use_theme_width
 
 _WIDTH = 440
 _PADDING = theme.SPACE_XL
@@ -23,7 +24,7 @@ class SendSummary(Modal):
     def __init__(self, parent, groups: list[Group], pending: int, already_sent: int,
                  on_send: Callable[[], None], on_close: Callable[[], None]):
         super().__init__(parent, on_close)
-        self._main = ctk.CTkFrame(self.dialog, fg_color=theme.TRANSPARENT)
+        self._main = ctk.CTkFrame(self.card, fg_color=theme.TRANSPARENT)
         self._main.pack(fill="both", expand=True, padx=_PADDING, pady=_PADDING)
         self._build_buttons(on_send)
         count = sum(len(group.names) for group in groups)
@@ -58,8 +59,11 @@ class SendSummary(Modal):
 
     def _build_lines(self, groups: list[Group]) -> None:
         if len(groups) > _MAX_LINES:
-            box = ctk.CTkScrollableFrame(self._main, height=_MAX_LINES * _LINE_HEIGHT, fg_color=theme.BG,
-                                         corner_radius=theme.RADIUS_INPUT)
+            box = ctk.CTkScrollableFrame(
+                self._main, height=_MAX_LINES * _LINE_HEIGHT, fg_color=theme.BG, corner_radius=theme.RADIUS_INPUT,
+                scrollbar_button_color=theme.SCROLLBAR_BUTTON, scrollbar_button_hover_color=theme.SCROLLBAR_BUTTON_HOVER,
+            )
+            use_theme_width(box)
         else:
             box = ctk.CTkFrame(self._main, fg_color=theme.BG, corner_radius=theme.RADIUS_INPUT)
         box.pack(fill="both", expand=True)
