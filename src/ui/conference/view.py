@@ -1116,12 +1116,17 @@ class ConferenceView(ctk.CTkFrame):
             # During "Parando…" only the window's X gets here: it leaves at once, so a slow portal never holds the app
             action()
         elif self._stop_dialog is None:
-            self._stop_dialog = StopSend(self, on_stop=lambda: self._stop_and_leave(action), on_close=self._close_stop)
+            self._stop_dialog = StopSend(
+                self, paused=self._phase is Phase.PAUSED, on_stop=lambda: self._stop_and_leave(action),
+                on_close=self._close_stop,
+            )
 
-    def _close_stop(self) -> None:
+    def _close_stop(self, focus: bool = True) -> None:
         if self._stop_dialog is not None:
             dialog, self._stop_dialog = self._stop_dialog, None
             dialog.destroy()
+            if focus:
+                self.focus_force()  # the borderless dialog had it: Windows does not give it back by itself
 
     def _stop_and_leave(self, action: Callable[[], None]) -> None:
         """Paused, or already over, it leaves at once; otherwise once the invoice under way ends, so its photo is
@@ -1305,7 +1310,7 @@ class ConferenceView(ctk.CTkFrame):
         """Voltar, Sair or the old flow: the workers stop and what was reviewed is saved."""
         self._close_compare(back=False)
         self._close_summary(back=False)
-        self._close_stop()
+        self._close_stop(focus=False)
         self._top.protocol("WM_DELETE_WINDOW", self._top.destroy)
         if self._sender is not None:
             self._sender.stop()  # after the invoice under way; its result no longer reaches the gone screen

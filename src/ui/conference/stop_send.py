@@ -11,13 +11,15 @@ _WIDTH = 420
 _PADDING = theme.SPACE_XL
 _TITLE = "Parar o envio e sair?"
 _TEXT = "A NF-e em andamento termina; as que não foram enviadas continuam na pasta."
+_TEXT_PAUSED = "O envio está pausado; as que não foram enviadas continuam na pasta."
 _STOPPING = "Parando…"
 
 
 class StopSend(Modal):
-    """"Parar e sair" calls `on_stop`; "Continuar enviando", Esc and Alt+F4 call `on_close`, except while it stops."""
+    """"Parar e sair" calls `on_stop`; the other button, Esc and Alt+F4 call `on_close`, except while it stops.
+    Paused, nothing is under way and closing does not resume it: the text and the button say so."""
 
-    def __init__(self, parent, on_stop: Callable[[], None], on_close: Callable[[], None]):
+    def __init__(self, parent, paused: bool, on_stop: Callable[[], None], on_close: Callable[[], None]):
         super().__init__(parent, on_close)
         self._stopping = False
         main = ctk.CTkFrame(self.card, fg_color=theme.TRANSPARENT)
@@ -25,7 +27,7 @@ class StopSend(Modal):
         row = ctk.CTkFrame(main, fg_color=theme.TRANSPARENT)
         row.pack(side="bottom", fill="x", pady=(theme.SPACE_LG, 0))
         self._keep = ctk.CTkButton(
-            row, text="Continuar enviando", width=172, height=36, corner_radius=theme.RADIUS_INPUT, fg_color=theme.PRIMARY,
+            row, text="Voltar ao envio" if paused else "Continuar enviando", width=172, height=36, corner_radius=theme.RADIUS_INPUT, fg_color=theme.PRIMARY,
             hover_color=theme.PRIMARY_HOVER, text_color=theme.TEXT_ON_PRIMARY,
             font=theme.font(theme.FONT_SIZE_INPUT, "bold"), command=self.close,
         )
@@ -38,7 +40,7 @@ class StopSend(Modal):
         self._stop.pack(side="right", padx=(0, theme.SPACE_SM))
         ctk.CTkLabel(main, text=_TITLE, anchor="w", height=24, text_color=theme.TEXT,
                      font=theme.font(17, "bold")).pack(fill="x")
-        ctk.CTkLabel(main, text=_TEXT, anchor="w", justify="left", wraplength=_WIDTH - 2 * _PADDING,
+        ctk.CTkLabel(main, text=_TEXT_PAUSED if paused else _TEXT, anchor="w", justify="left", wraplength=_WIDTH - 2 * _PADDING,
                      text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_BODY),
                      ).pack(fill="x", pady=(theme.SPACE_XS, 0))
         self.dialog.update_idletasks()
