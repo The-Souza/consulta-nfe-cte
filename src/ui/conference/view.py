@@ -970,7 +970,8 @@ class ConferenceView(ctk.CTkFrame):
         """"Enviar": the review gives way to step 3 and the worker starts with the groups the summary showed."""
         self._close_summary(back=False)
         found, _ = groups(self._batch)
-        if self._loading or self._work is None or not found:
+        # The checks go on while the summary is open: one of them may have lost the session meanwhile
+        if self._loading or self._work is None or not found or self._session_lost:
             self._back_from_compare()
             return
         if found != self._summary_groups:
@@ -981,7 +982,8 @@ class ConferenceView(ctk.CTkFrame):
         # The borderless dialog had the focus: Windows does not give it back to the app window by itself
         self.focus_force()
         self._save()
-        # One thread on the portal at a time: two at once would both log in again when the token expires
+        # The checks stop so the send does not share the portal with them. A request already under way still
+        # ends on its own thread: two logins at once when the token expires right then is #91
         if self._portal is not None:
             self._portal.stop()
             self._portal = None
