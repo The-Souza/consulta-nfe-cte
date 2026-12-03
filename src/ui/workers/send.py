@@ -92,7 +92,9 @@ class SendWorker:
         self._go.set()
 
     def stop(self) -> None:
-        """Ends the send after the invoice under way (D5); what was not sent stays in the folder."""
+        """Ends the send when the app closes (D5): after the invoice under way, or at once while it waits to retry
+        a request, when nothing was sent yet and that invoice gets no result. What was not sent stays in the
+        folder."""
         self._stop.set()
         self._go.set()
 
@@ -114,6 +116,10 @@ class SendWorker:
         except api.SessionLost:
             self._after(0, self._on_session_lost)
             return
+        except Exception:
+            # The temp folder that cannot be made, or anything outside one invoice: the screen must still hear the
+            # end, or it stays in "Enviando…"; what was not sent stays in the folder
+            logger.exception("The send stopped")
         self._after(0, self._on_done)
 
     def _send_all(self, temp: Path) -> None:

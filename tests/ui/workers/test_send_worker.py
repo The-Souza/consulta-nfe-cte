@@ -379,6 +379,20 @@ def test_a_cancel_during_a_retry_wait_ends_the_send(work):
     assert in_folder(work, "a.jpg") and in_folder(work, "b.jpg")
 
 
+def test_an_error_outside_an_invoice_still_ends_the_send(work, monkeypatch):
+    # A temp folder that cannot be made (disk full, no permission): the screen must not stay in "Enviando…"
+    photos(work, "a.jpg")
+
+    def no_temp(*_args, **_kwargs):
+        raise OSError("no space left")
+
+    monkeypatch.setattr("ui.workers.send.tempfile.TemporaryDirectory", no_temp)
+    fake = FakeApi(lookup={"7": pending(7)})
+    run = Run(work, [item("a.jpg", 7)], fake)
+
+    assert run.events == ["done"] and fake.calls == [] and in_folder(work, "a.jpg")
+
+
 # session --------------------------------------------------------------------------
 
 def test_an_expired_session_logs_in_again_and_sends(work):
