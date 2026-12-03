@@ -28,6 +28,7 @@ from conference.keys import Confirm, PickDate, Step, Undo, key_action
 from conference.lookup import apply_answer, system_notice, to_check
 from conference.nfe import NfeError, parse_nfe
 from conference.photo import Photo
+from conference.send import already_sent, groups
 from ui import theme
 from ui.conference.batch_bar import BatchBar
 from ui.conference.bottom_bar import BottomBar
@@ -36,6 +37,7 @@ from ui.conference.empty_state import EmptyState
 from ui.conference.photo_list import PhotoList
 from ui.conference.photo_fields import Field
 from ui.conference.photo_panel import PhotoPanel
+from ui.conference.send_summary import SendSummary
 from ui.conference.steps import Steps
 from ui.icons import get_icon
 from ui.widgets.banner import Banner
@@ -137,13 +139,14 @@ class ConferenceView(ctk.CTkFrame):
         self._current: str | None = None  # the photo open in the panel
         self._images: ImageWorker | None = None  # one per work folder, stopped when it changes or on leaving
         self._compare: CompareDialog | None = None  # "Comparar as duas", while open (R19)
+        self._summary: SendSummary | None = None  # the summary before sending, while open (R1 of Etapa 7)
         make_topbar(self, "Upload de canhotos", user_name, on_logout, on_back=on_back)
         main = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
         main.pack(fill="both", expand=True, padx=20, pady=(18, theme.SPACE_LG))
         self._build_header(main)
         self.banner = Banner(main, theme.BG)
         self.banner.pack(fill="x", pady=(0, theme.SPACE_SM))
-        self.bottom = BottomBar(main, on_legacy=on_legacy)
+        self.bottom = BottomBar(main, on_legacy=on_legacy, on_send=self._open_summary)
         self.bottom.pack(side="bottom", fill="x")
         self.empty = EmptyState(main, on_pick=self._pick_folder)
         # The list on the left, at a fixed width as in the design, and the open photo on the right. On a narrow
@@ -266,7 +269,7 @@ class ConferenceView(ctk.CTkFrame):
         self.content.pack_forget()
         self.empty.set_notice(notice)
         self.empty.pack(fill="both", expand=True, pady=(0, 14))
-        self.bottom.update_summary(self._batch.summary())
+        self.bottom.update_summary(self._batch.summary(), can_send=False)
 
     def _show_folder(self, work: WorkFolder) -> None:
         self._work = work
@@ -475,7 +478,8 @@ class ConferenceView(ctk.CTkFrame):
         rows = self._batch.rows(self._chip)
         self.list.show(rows, empty, self._checked, self._current)
         self._update_batch_bar()
-        self.bottom.update_summary(self._batch.summary())
+        # Not during a read: the ready photos could still change under the summary
+        self.bottom.update_summary(self._batch.summary(), can_send=not self._loading and self._work is not None)
         if not self._loading and self._work is not None:
             count = len(self._batch.visible())  # discarded photos left the folder
             self.btn_folder.configure(text=self._folder_label(f"{count} foto" if count == 1 else f"{count} fotos"))
@@ -904,8 +908,35 @@ class ConferenceView(ctk.CTkFrame):
         self.panel.fields.focus_field("nfe")
 
     # ------------------------------------------------------------------
-    # PORTAL (R14, R15)
+    # SEND (Etapa 7)
     # ------------------------------------------------------------------
+
+    def _open_summary(self) -> None:
+        """"Enviar N canhotos": what is typed is applied first, then the summary by delivery date (R1)."""
+        if self._loading or self._work is None or self._compare is not None or self._summary is not None:
+            return
+        if self._current is not None and not self.panel.fields.commit_pending():
+            return
+        found, pending = groups(self._batch)
+        if not found:
+            self._render()  # the value just applied left nothing ready: the button follows
+            return
+        self._summary = SendSummary(
+            self, found, pending, already_sent(self._batch, self._work.sent_index()),
+            on_send=self._send_from_summary, on_close=self._close_summary,
+        )
+
+    def _close_summary(self, back: bool = True) -> None:
+        if self._summary is None:
+            return
+        dialog, self._summary = self._summary, None
+        dialog.destroy()
+        self._enter_held = False
+        if back:
+            self._back_from_compare()
+
+    def _send_from_summary(self) -> None:
+        self._close_summary()
 
     # ------------------------------------------------------------------
     # KEYBOARD (R16)
@@ -913,8 +944,8 @@ class ConferenceView(ctk.CTkFrame):
 
     def _on_key(self, event) -> str | None:
         """↑/↓, 1–9 and Enter out of the fields; in a field only Enter (apply and confirm) and Esc (undo)."""
-        if self._destroyed or self._current is None or self._compare is not None:
-            return None  # with the compare window open, the review waits (it takes the keys once its grab is set)
+        if self._destroyed or self._current is None or self._compare is not None or self._summary is not None:
+            return None  # with a dialog open, the review waits (it takes the keys once its grab is set)
         field = self.panel.fields.focused_field()
         modified = bool(event.state & (_CONTROL | _ALT))
         action = key_action(event.keysym, in_field=field is not None, modified=modified)
@@ -1010,6 +1041,7 @@ class ConferenceView(ctk.CTkFrame):
     def destroy(self) -> None:
         """Voltar, Sair or the old flow: the workers stop and what was reviewed is saved."""
         self._close_compare(back=False)
+        self._close_summary(back=False)
         if self._current is not None:
             # A value typed but not applied is saved too; once _destroyed is set, a FocusOut during the teardown
             # does nothing. A refused one is lost: the screen is closing and there is nowhere to show it.
