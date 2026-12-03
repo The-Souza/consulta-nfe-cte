@@ -369,6 +369,18 @@ def test_stop_while_paused_ends_the_send(work):
     assert not run.worker.alive and run.events == ["done"] and fake.calls == []
 
 
+def test_a_pause_after_a_stop_does_not_hold_the_send(work):
+    # "Pausar" clicked while the app closes
+    photos(work, "a.jpg")
+    run = Run(work, [item("a.jpg", 7)], FakeApi(lookup={"7": pending(7)}), start=True)
+    run.worker.stop()
+    run.worker.pause()
+    run.worker.start()
+
+    run.worker.join(2)
+    assert not run.worker.alive and run.events == ["done"]
+
+
 def test_a_cancel_during_a_retry_wait_ends_the_send(work):
     photos(work, "a.jpg", "b.jpg")
     fake = FakeApi(lookup={"7": [api.Cancelled()], "8": pending(8)})

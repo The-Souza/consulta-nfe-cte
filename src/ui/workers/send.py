@@ -86,7 +86,8 @@ class SendWorker:
 
     def pause(self) -> None:
         """The invoice under way ends; the next one waits for resume()."""
-        self._go.clear()
+        if not self._stop.is_set():  # a pause after a stop would leave the send waiting forever
+            self._go.clear()
 
     def resume(self) -> None:
         self._go.set()
