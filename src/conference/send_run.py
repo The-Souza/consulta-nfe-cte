@@ -8,7 +8,7 @@ from enum import Enum
 from pathlib import Path
 
 from conference.dates import full
-from conference.send import Group, Item, Outcome, Result
+from conference.send import Group, Item, Outcome, Result, retry_items
 from utils.status import Tone
 
 
@@ -120,8 +120,7 @@ class SendRun:
 
     def retry(self) -> list[Item]:
         """The failures "Tentar de novo" sends (D4): back in the queue, waiting."""
-        again = [item for item in self._items
-                 if item.name in self._results and self._results[item.name].outcome.retryable]
+        again = retry_items(self._results[item.name] for item in self._items if item.name in self._results)
         for item in again:
             del self._results[item.name]
         self._queue = again

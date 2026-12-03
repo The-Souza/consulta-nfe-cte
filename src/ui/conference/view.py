@@ -1126,6 +1126,11 @@ class ConferenceView(ctk.CTkFrame):
         """"Novo lote": the folder is read again, with whatever was dropped in it meanwhile."""
         if self._sender is not None or self._work is None:
             return
+        self._save()
+        if self._dirty:
+            # Reading the folder again now would lose what could not be saved, as when switching folders
+            self.banner.show(Tone.WARNING, _SWITCH_BLOCKED)
+            return
         self._leave_send()
         self.bottom.pack(side="bottom", fill="x")
         self._show_folder(self._work)
@@ -1198,7 +1203,9 @@ class ConferenceView(ctk.CTkFrame):
         if self._destroyed:
             return
         self._portal = None
+        self._session_lost = True  # a send on the same session would fail at once too
         self.banner.show(Tone.ERROR, _SESSION_LOST)
+        self._render()  # "Enviar" turns off
         if self._current is not None:
             self._show_header()
 
