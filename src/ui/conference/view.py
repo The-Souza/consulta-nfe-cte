@@ -1012,8 +1012,10 @@ class ConferenceView(ctk.CTkFrame):
 
     def _refresh_send(self) -> None:
         visible = self._batch.visible()
+        # The disk is checked only when the footer with "Abrir pasta enviados" shows, not after every result
+        done = self._phase in (Phase.DONE, Phase.STOPPED)
         self.send_view.refresh(
-            self._phase, remaining=len(visible), has_sent_folder=self._work.sent_dir.is_dir(),
+            self._phase, remaining=len(visible), has_sent_folder=done and self._work.sent_dir.is_dir(),
             pending=self._batch.summary().pending,
         )
 
@@ -1032,6 +1034,9 @@ class ConferenceView(ctk.CTkFrame):
             return
         if result.outcome.moves and result.filed is not None:
             self._batch.drop([name])
+            # This change of the folder is ours, as with "Descartar foto": no reload for it on the way back
+            self._snapshot.pop(name, None)
+            self._load_snapshot.pop(name, None)
             if self._images is not None:
                 self._images.forget(name)
         else:
@@ -1087,7 +1092,7 @@ class ConferenceView(ctk.CTkFrame):
 
     def _retry_send(self) -> None:
         """"Tentar de novo": only the failures, each starting with a new lookup (D4)."""
-        if self._run is None or self._sender is not None:
+        if self._run is None or self._sender is not None or self._session_lost:
             return
         items = self._run.retry()
         if not items:
@@ -1118,6 +1123,8 @@ class ConferenceView(ctk.CTkFrame):
         self.content.pack(fill="both", expand=True, pady=(0, 14))
         self._on_chip(Chip.ALL.name)
         self._render()
+        if self._current is not None:
+            self._show_fields(values=True)  # a portal date that came during the send locks its field now
         self._start_portal()
         self._check_portal(self._batch.visible())
         if self._session_lost:
@@ -1192,6 +1199,8 @@ class ConferenceView(ctk.CTkFrame):
         if not changed:
             return
         self._schedule_save()
+        if self._run is not None:
+            return  # a check already under way when the send started: the hidden review is drawn on the way back
         # The list at most every 250 ms, as while photos load: answers come every 0.3 s and the whole list is
         # redrawn each time. The open photo is updated at once.
         if self._render_job is None:
@@ -1207,6 +1216,11 @@ class ConferenceView(ctk.CTkFrame):
         self._portal = None
         self._session_lost = True  # a send on the same session would fail at once too
         self.banner.show(Tone.ERROR, _SESSION_LOST)
+        if self._run is not None:
+            # A check already under way when the send started: "Tentar de novo" would fail at once too
+            self._run.lose_session()
+            self._refresh_send()
+            return  # the hidden review is drawn on the way back
         self._render()  # "Enviar" turns off
         if self._current is not None:
             self._show_header()
