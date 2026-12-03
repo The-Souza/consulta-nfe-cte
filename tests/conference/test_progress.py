@@ -6,10 +6,11 @@ from datetime import date, datetime
 import pytest
 
 from conference import progress
-from conference.photo import Photo, SystemInfo
+from conference.photo import LastSend, Photo, SystemInfo
 from conference.progress import FILE_NAME, file_hash, load, reconcile, save
 
 CHECKED = datetime(2026, 11, 25, 9, 30)
+SENT_AT = datetime(2026, 11, 25, 14, 3)
 
 
 def full_photo(name="a.jpg") -> Photo:
@@ -47,6 +48,21 @@ class TestRoundTrip:
         save(tmp_path, [full_photo("a.jpg")])
         save(tmp_path, [full_photo("b.jpg")])
         assert list(load(tmp_path)) == ["b.jpg"]
+
+    def test_the_last_send_comes_back(self, tmp_path):
+        photo = Photo(name="a.jpg", file_hash="h", last_send=LastSend("Recusada", "Canhoto já possui imagem", SENT_AT))
+        save(tmp_path, [photo])
+        assert load(tmp_path) == {"a.jpg": photo}
+
+    def test_a_file_from_alpha_6_opens_without_the_last_send(self, tmp_path):
+        save(tmp_path, [full_photo()])
+        path = tmp_path / FILE_NAME
+        data = json.loads(path.read_text(encoding="utf-8"))
+        del data["photos"]["a.jpg"]["last_send"]
+        with path.open("r+", encoding="utf-8") as file:  # "r+": Windows refuses to recreate a hidden file with "w"
+            file.write(json.dumps(data))
+            file.truncate()
+        assert load(tmp_path) == {"a.jpg": full_photo()}
 
     def test_the_file_is_versioned_json(self, tmp_path):
         save(tmp_path, [full_photo()])

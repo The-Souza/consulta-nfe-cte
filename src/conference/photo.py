@@ -46,6 +46,15 @@ class SystemInfo:
     status: str | None = None  # the receipt status as the portal wrote it, shown for "other"
 
 
+@dataclass(frozen=True)
+class LastSend:
+    """The last send of a photo that stayed in the folder, shown in the review (R6 of Etapa 7)."""
+
+    outcome: str  # the label of the result, as the send screen showed it
+    detail: str | None
+    at: datetime
+
+
 @dataclass
 class Photo:
     name: str  # file name in the work folder, the key of the photo
@@ -59,6 +68,7 @@ class Photo:
     date_box: tuple[int, int] | None = None
     sharpness: float = 0.0
     discarded: bool = False
+    last_send: LastSend | None = None
 
     @property
     def date_locked(self) -> bool:

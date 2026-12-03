@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from datetime import date, datetime
 from pathlib import Path
 
-from conference.photo import Photo, SystemInfo
+from conference.photo import LastSend, Photo, SystemInfo
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +54,11 @@ def _to_json(photo: Photo) -> dict:
         },
         "date_box": list(photo.date_box) if photo.date_box is not None else None,
         "sharpness": photo.sharpness,
+        "last_send": None if photo.last_send is None else {
+            "outcome": photo.last_send.outcome,
+            "detail": photo.last_send.detail,
+            "at": photo.last_send.at.isoformat(),
+        },
     }
 
 
@@ -70,6 +75,12 @@ def _from_json(name: str, entry: dict) -> Photo:
         status=raw_system["status"],
     )
     box = entry["date_box"]
+    raw_send = entry.get("last_send")  # new in alpha.7, without a new VERSION: alpha.6 files have none
+    last_send = None if raw_send is None else LastSend(
+        outcome=raw_send["outcome"],
+        detail=raw_send["detail"],
+        at=datetime.fromisoformat(raw_send["at"]),
+    )
     return Photo(
         name=name,
         file_hash=entry["file_hash"],
@@ -81,6 +92,7 @@ def _from_json(name: str, entry: dict) -> Photo:
         system=system,
         date_box=(box[0], box[1]) if box is not None else None,
         sharpness=entry["sharpness"],
+        last_send=last_send,
     )
 
 
