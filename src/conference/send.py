@@ -3,9 +3,11 @@ means. Free of Tk and of the network: the worker calls the portal and applies th
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
+from pathlib import Path
 
 from conference.batch import Batch
 from conference.dates import short
@@ -44,6 +46,35 @@ class Group:
 
     day: date
     names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Item:
+    """One photo to send: its name in the work folder, its invoice and the reviewed date of its group."""
+
+    name: str
+    nfe: int
+    day: date
+
+
+@dataclass(frozen=True)
+class Result:
+    item: Item
+    outcome: Outcome
+    day: date | None = None    # the date it went under, once the portal's was read
+    detail: str | None = None  # the unknown status, or why it was refused
+    notice: str | None = None  # "data do sistema: 15/11" (D3)
+    filed: Path | None = None  # where the image went; None on SENT/APPROVED: the photo could not be moved (R5)
+
+
+def retry_items(results: Iterable[Result]) -> list[Item]:
+    """What "Tentar de novo" sends: only the failures (D4)."""
+    return [result.item for result in results if result.outcome.retryable]
+
+
+def send_items(batch: Batch, found: list[Group]) -> list[Item]:
+    """The send queue: the groups in date order, each in its list order (R3)."""
+    return [Item(name, batch.photo(name).nfe, group.day) for group in found for name in group.names]
 
 
 def groups(batch: Batch) -> tuple[list[Group], int]:

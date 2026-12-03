@@ -6,6 +6,7 @@ from conference.batch import Batch
 from conference.photo import Photo, SystemInfo
 from conference.send import (
     Group,
+    Item,
     Outcome,
     already_sent,
     before_upload,
@@ -13,6 +14,7 @@ from conference.send import (
     groups,
     portal_date,
     send_day,
+    send_items,
 )
 
 D13, D14, D15 = date(2026, 11, 13), date(2026, 11, 14), date(2026, 11, 15)
@@ -58,6 +60,12 @@ class TestGroups:
     def test_nothing_ready(self):
         assert groups(Batch([p("a", 1, D14, confirmed=False)])) == ([], 1)
         assert groups(Batch()) == ([], 0)
+
+
+def test_the_queue_follows_the_groups_in_date_order():
+    batch = Batch([p("a", 1, D15), p("b", 2, D14), p("c", 3, D15)])
+    found, _ = groups(batch)
+    assert send_items(batch, found) == [Item("b", 2, D14), Item("a", 1, D15), Item("c", 3, D15)]
 
 
 class TestAlreadySent:

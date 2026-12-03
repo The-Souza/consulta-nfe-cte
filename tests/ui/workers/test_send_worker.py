@@ -6,8 +6,8 @@ import pytest
 import api
 from conference.export import ExportFailed
 from conference.folders import WorkFolder
-from conference.send import Outcome
-from ui.workers.send import Item, Result, SendWorker, retry_items
+from conference.send import Item, Outcome, Result, retry_items
+from ui.workers.send import SendWorker
 
 D14, D15 = date(2026, 11, 14), date(2026, 11, 15)
 UPLOADED = (True, None)
