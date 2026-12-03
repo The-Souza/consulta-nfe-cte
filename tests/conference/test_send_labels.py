@@ -3,7 +3,17 @@ from datetime import date
 import pytest
 
 from conference.send import Group
-from conference.send_labels import already_sent_note, group_line, pending_note, summary_title
+from conference.send_labels import (
+    already_sent_note,
+    fail_text,
+    group_line,
+    headline,
+    pending_note,
+    subline,
+    summary_title,
+    totals_text,
+)
+from conference.send_run import Phase
 
 D14 = date(2026, 11, 14)
 
@@ -25,6 +35,47 @@ def test_one_line_per_delivery_date(names, count):
 ])
 def test_the_pending_photos_stay(pending, note):
     assert pending_note(pending) == note
+
+
+@pytest.mark.parametrize("phase, failed, text", [
+    (Phase.RUNNING, 0, "Enviando canhotos…"),
+    (Phase.PAUSING, 0, "Pausando…"),
+    (Phase.PAUSED, 0, "Envio pausado"),
+    (Phase.DONE, 0, "Envio concluído"),
+    (Phase.DONE, 1, "Envio concluído, com 1 falha"),
+    (Phase.DONE, 3, "Envio concluído, com 3 falhas"),
+])
+def test_headline(phase, failed, text):
+    assert headline(phase, failed) == text
+
+
+@pytest.mark.parametrize("phase, remaining, text", [
+    (Phase.RUNNING, 4, "não feche o app durante o envio"),
+    (Phase.PAUSED, 4, "não feche o app durante o envio"),
+    (Phase.DONE, 0, None),
+    (Phase.DONE, 1, "1 foto continua na conferência"),
+    (Phase.DONE, 4, "4 fotos continuam na conferência"),
+])
+def test_subline(phase, remaining, text):
+    assert subline(phase, remaining) == text
+
+
+@pytest.mark.parametrize("totals, text", [
+    ((1, 1, 1), "1 enviado · 1 já aprovada · 1 com falha"),
+    ((5, 0, 2), "5 enviados · 0 já aprovadas · 2 com falha"),
+])
+def test_totals(totals, text):
+    assert totals_text(*totals) == text
+
+
+@pytest.mark.parametrize("nfes, text", [
+    ([], None),
+    ([7], "NF-e 7 não foi enviada."),
+    ([7, 8, 9], "NF-e 7, 8 e 9 não foram enviadas."),
+    ([1, 2, 3, 4, 5, 6, 7], "NF-e 1, 2, 3, 4, 5 e mais 2 não foram enviadas."),
+])
+def test_what_was_not_sent(nfes, text):
+    assert fail_text(nfes) == text
 
 
 @pytest.mark.parametrize("count, note", [

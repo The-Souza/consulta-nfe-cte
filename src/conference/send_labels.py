@@ -2,6 +2,9 @@
 
 from conference.dates import full
 from conference.send import Group
+from conference.send_run import Phase
+
+_MAX_FAILED = 5  # invoices named in the end text; the rest are counted
 
 
 def _plural(count: int, one: str, many: str) -> str:
@@ -22,6 +25,43 @@ def pending_note(pending: int) -> str | None:
         return None
     stays = "fica" if pending == 1 else "ficam"
     return f"{_plural(pending, 'pendente', 'pendentes')} {stays} na conferência"
+
+
+def headline(phase: Phase, failed: int) -> str:
+    if phase is Phase.RUNNING:
+        return "Enviando canhotos…"
+    if phase is Phase.PAUSING:
+        return "Pausando…"
+    if phase is Phase.PAUSED:
+        return "Envio pausado"
+    return f"Envio concluído, com {_plural(failed, 'falha', 'falhas')}" if failed else "Envio concluído"
+
+
+def subline(phase: Phase, remaining: int) -> str | None:
+    """Below the headline: a warning while it runs, and at the end what stays in the review."""
+    if phase is not Phase.DONE:
+        return "não feche o app durante o envio"
+    if not remaining:
+        return None
+    stays = "continua" if remaining == 1 else "continuam"
+    return f"{_plural(remaining, 'foto', 'fotos')} {stays} na conferência"
+
+
+def totals_text(sent: int, approved: int, failed: int) -> str:
+    return (f"{_plural(sent, 'enviado', 'enviados')} · {_plural(approved, 'já aprovada', 'já aprovadas')}"
+            f" · {failed} com falha")
+
+
+def fail_text(nfes: list[int]) -> str | None:
+    """At the end, the invoices that stayed in the folder."""
+    if not nfes:
+        return None
+    if len(nfes) == 1:
+        return f"NF-e {nfes[0]} não foi enviada."
+    shown = [str(nfe) for nfe in nfes[:_MAX_FAILED]]
+    hidden = len(nfes) - len(shown)
+    listed = f"{', '.join(shown)} e mais {hidden}" if hidden else f"{', '.join(shown[:-1])} e {shown[-1]}"
+    return f"NF-e {listed} não foram enviadas."
 
 
 def already_sent_note(count: int) -> str | None:
