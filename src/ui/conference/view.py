@@ -978,6 +978,8 @@ class ConferenceView(ctk.CTkFrame):
             # A portal answer changed a date while the summary was open: an upload cannot be undone, so the
             # user confirms the new split first
             self._open_summary()
+            if self._summary is None:
+                self._back_from_compare()  # no new summary took the focus: the review gets it back
             return
         # The borderless dialog had the focus: Windows does not give it back to the app window by itself
         self.focus_force()
@@ -1121,12 +1123,13 @@ class ConferenceView(ctk.CTkFrame):
         self.btn_folder.pack(side="right", padx=(0, theme.SPACE_SM))
         self.bottom.pack(side="bottom", fill="x")
         self.content.pack(fill="both", expand=True, pady=(0, 14))
+        # The checks first: the open photo's line tells it is being checked
+        self._start_portal()
+        self._check_portal(self._batch.visible())
         self._on_chip(Chip.ALL.name)
         self._render()
         if self._current is not None:
             self._show_fields(values=True)  # a portal date that came during the send locks its field now
-        self._start_portal()
-        self._check_portal(self._batch.visible())
         if self._session_lost:
             self.banner.show(Tone.ERROR, _SESSION_LOST)
         self._reload_if_changed()
