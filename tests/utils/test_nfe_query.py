@@ -134,3 +134,33 @@ def test_huge_range_is_refused_without_building_the_list():
 
     assert not parsed.valid
     assert time.perf_counter() - start < 0.1
+
+
+# worded for CT-e (R20) --------------------------------------------------------------
+
+@pytest.mark.parametrize(("text", "label"), [
+    ("181234", "1 CT-e"),
+    ("181234-181253", "Faixa · 20 CT-es"),
+    ("181234, 181240;181250\n181251", "Lista · 4 CT-es"),
+    ("181234 181240-181242", "Lista · 4 CT-es"),
+])
+def test_labels_for_cte(text, label):
+    parsed = parse_query(text, noun="CT-e")
+
+    assert parsed.valid
+    assert parsed.label == label
+
+
+def test_cte_numbers_are_parsed_as_invoices_are():
+    assert parse_query("181240, 181234-181236, 181235", noun="CT-e").invoices == [181240, 181234, 181235, 181236]
+
+
+def test_above_maximum_is_refused_for_cte():
+    parsed = parse_query(f"1-{MAX_INVOICES + 1}", noun="CT-e")
+
+    assert not parsed.valid
+    assert parsed.label == "Máximo de 200 CT-es por consulta"
+
+
+def test_invalid_format_is_the_same_for_cte():
+    assert parse_query("181234-abc", noun="CT-e").label == INVALID
