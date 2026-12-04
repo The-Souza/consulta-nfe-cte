@@ -9,13 +9,13 @@ from conference.labels import row_values, status_tone
 from conference.photo import Photo, Status
 from ui import theme
 from ui.icons import ICONS_DIR, tint
-from ui.widgets.results_table import STYLE, configure_style, scaled
+from ui.widgets.results_table import STYLE, Column, configure_style, scaled
 from ui.widgets.scrollbar import hide_when_idle
 from utils.status import Tone
 
 # (id, heading, width, anchor, stretch)
 # Sized for the list beside the photo panel (as in the design): the file name is cut to fit its column.
-_COLUMNS = [
+_COLUMNS: list[Column] = [
     ("n",      "Nº",      40,  "center", False),  # position in the filter, as in the search table
     ("nfe",    "NF-E",    84,  "w", False),
     ("file",   "ARQUIVO", 170, "w", True),

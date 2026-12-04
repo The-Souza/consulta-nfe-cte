@@ -402,6 +402,14 @@ def test_call_with_relogin_failed_login_is_session_lost():
     assert fn.count == 1
 
 
+def test_call_with_relogin_without_a_way_to_log_in_is_session_lost():
+    fn = _Calls(api.SessionExpired("401"))
+
+    with pytest.raises(api.SessionLost):
+        api.call_with_relogin(fn, None)
+    assert fn.count == 1
+
+
 def test_call_with_relogin_expired_again_is_session_lost():
     fn = _Calls(api.SessionExpired("401"), api.SessionExpired("401"))
     relogins = []

@@ -11,12 +11,13 @@ load_dotenv(_base / ".env")
 LOGIN_URL    = os.getenv("LOGIN_URL", "")
 CANHOTOS_URL = os.getenv("CANHOTOS_URL", "")
 
-QUERY_HEADERS = {
+# A header missing from the .env is left out, as requests already did with a None value
+QUERY_HEADERS: dict[str, str] = {name: value for name, value in {
     "accept":        "application/json, text/plain, */*",
     "programa":      os.getenv("PROGRAMA"),
     "sigla-sistema": os.getenv("SIGLA_SISTEMA"),
     "user-agent":    "Mozilla/5.0",
-}
+}.items() if value is not None}
 
 APP_VERSION  = "2.0.0-alpha.7"
 APP_NAME     = os.getenv("APP_NAME", "consulta-nfe")

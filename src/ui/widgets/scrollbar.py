@@ -16,12 +16,12 @@ def hide_when_idle(
     scrollbar: ctk.CTkScrollbar,
     button_color: str = theme.SCROLLBAR_BUTTON,
     hover_color: str = theme.SCROLLBAR_BUTTON_HOVER,
-) -> Callable[[str, str], None]:
+) -> Callable[[float | str, float | str], None]:
     """A yscrollcommand for the scrolled widget. The colors change only when the state flips,
-    because configure() redraws the whole scrollbar."""
+    because configure() redraws the whole scrollbar. Tk passes the positions as text."""
     shown: bool | None = None
 
-    def command(first: str, last: str) -> None:
+    def command(first: float | str, last: float | str) -> None:
         nonlocal shown
         scrollbar.set(first, last)
         # set() redraws and processes pending Tk events, which can call this command again with a

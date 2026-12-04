@@ -62,10 +62,8 @@ def fetch_stored(config: SyncConfig, session: requests.Session | None = None) ->
     offset = 0
     try:
         while True:
-            response = session.get(
-                config.url + _TABLE, headers=_headers(config), timeout=TIMEOUT,
-                params={"select": _COLUMNS, "order": "id", "limit": PAGE_SIZE, "offset": offset},
-            )
+            params: dict[str, str | int] = {"select": _COLUMNS, "order": "id", "limit": PAGE_SIZE, "offset": offset}
+            response = session.get(config.url + _TABLE, headers=_headers(config), timeout=TIMEOUT, params=params)
             response.raise_for_status()
             page = [_stored(row) for row in response.json()]
             stored += page

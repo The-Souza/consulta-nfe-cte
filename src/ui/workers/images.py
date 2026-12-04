@@ -20,8 +20,8 @@ _MAX_SIDE = 1600
 _FAILED = "Não foi possível preparar esta foto."
 
 
-def _screen_size(image: np.ndarray | None) -> np.ndarray | None:
-    if image is None or max(image.shape[:2]) <= _MAX_SIDE:
+def _screen_size(image: np.ndarray) -> np.ndarray:
+    if max(image.shape[:2]) <= _MAX_SIDE:
         return image
     scale = _MAX_SIDE / max(image.shape[:2])
     size = (round(image.shape[1] * scale), round(image.shape[0] * scale))
@@ -182,8 +182,8 @@ class ImageWorker:
 
     def _prepare(self, path: Path, date_box: tuple[int, int] | None) -> Prepared:
         result = self._process(path, use_ocr=False)
-        if result.error:
-            return Prepared(None, None, None, None, None, error=result.error)
+        if result.error or result.upright is None:  # the pipeline gives no upright photo without an error
+            return Prepared(None, None, None, None, None, error=result.error or _FAILED)
         upright = _screen_size(result.upright)
         area = result.receipt_area
         if area is None:

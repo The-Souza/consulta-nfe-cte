@@ -7,6 +7,7 @@ from pathlib import Path
 
 import customtkinter as ctk
 from PIL import Image
+from PIL.IcoImagePlugin import IcoImageFile
 
 from ui import theme
 
@@ -40,10 +41,10 @@ def load_logo(path: Path, size: int) -> Image.Image | None:
     if not path.exists():
         return None
     try:
-        with Image.open(path) as image:
-            if image.format == "ICO":
-                image = image.ico.getimage(max(image.ico.sizes()))
-            logo = image.convert("RGBA")
+        with Image.open(path) as opened:
+            # An .ico holds several sizes: the largest one
+            source = opened.ico.getimage(max(opened.ico.sizes())) if isinstance(opened, IcoImageFile) else opened
+            logo = source.convert("RGBA")
     except (OSError, ValueError):
         logger.warning("Could not load logo from %s", path, exc_info=True)
         return None

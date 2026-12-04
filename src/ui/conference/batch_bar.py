@@ -1,4 +1,5 @@
 from datetime import date
+from functools import partial
 from typing import Callable
 
 import customtkinter as ctk
@@ -66,7 +67,7 @@ class BatchBar(ctk.CTkFrame):
         for item in self._items[1:]:
             item.destroy()
         if dates:
-            items = [self._button(self._date_row, short(value), lambda v=value: self._on_apply(v), mono=True)
+            items = [self._button(self._date_row, short(value), partial(self._on_apply, value), mono=True)
                      for value in dates]
         else:
             items = [ctk.CTkLabel(
