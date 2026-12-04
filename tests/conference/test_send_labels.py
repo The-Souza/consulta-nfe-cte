@@ -9,6 +9,7 @@ from conference.send_labels import (
     group_line,
     back_text,
     headline,
+    panel_notice,
     pending_note,
     sent_notice,
     subline,
@@ -111,3 +112,24 @@ def test_invoices_already_filed_are_told_not_held_back(count, note):
 ])
 def test_panel_tells_an_invoice_already_filed(nfe, index, notice):
     assert sent_notice(nfe, index, today=date(2026, 12, 4)) == notice
+
+
+SENT = ("Já enviada em 14/11.", Tone.WARNING)
+REFUSED = ("Já aprovada no sistema, não aceita imagem.", Tone.ERROR)
+CHECKING = ("Consultando o sistema…", Tone.NEUTRAL)
+UNAVAILABLE = ("Sistema indisponível agora. A data pode ser digitada.", Tone.CONNECTION)
+
+
+@pytest.mark.parametrize("sent, portal, shown", [
+    (None, None, None),
+    (None, CHECKING, CHECKING),
+    (SENT, None, SENT),
+    # Already filed takes the place of the portal's other notices (R2)
+    (SENT, CHECKING, SENT),
+    (SENT, UNAVAILABLE, SENT),
+    # The portal saying the photo will not go is never covered
+    (SENT, REFUSED, REFUSED),
+    (None, REFUSED, REFUSED),
+])
+def test_panel_shows_one_notice(sent, portal, shown):
+    assert panel_notice(sent, portal) == shown

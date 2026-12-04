@@ -91,3 +91,11 @@ def sent_notice(nfe: int | None, index: dict[int, date], today: date) -> tuple[s
     if day is None:
         return None
     return f"Já enviada em {short(day) if day.year == today.year else full(day)}.", Tone.WARNING
+
+
+def panel_notice(sent: tuple[str, Tone] | None, portal: tuple[str, Tone] | None) -> tuple[str, Tone] | None:
+    """The one line under the photo title: an invoice already filed takes the place of the portal's notice, except
+    the red one, which says the photo will not go."""
+    if portal is not None and portal[1] is Tone.ERROR:
+        return portal
+    return sent or portal
