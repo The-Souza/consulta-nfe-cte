@@ -969,6 +969,8 @@ class ConferenceView(ctk.CTkFrame):
         # Read again: enviados/ may have changed in the Explorer meanwhile. The panel takes the new index too;
         # the summary counts only the ready photos among those it flags, since only they go
         self._read_sent_index()
+        if self._current is not None:
+            self._show_header()  # the open photo's "Já enviada" follows the index the summary counts with
         self._summary = SendSummary(
             self, found, pending, already_sent(self._batch, self._sent_index),
             on_send=self._send_from_summary, on_close=self._close_summary,
