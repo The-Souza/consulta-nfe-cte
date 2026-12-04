@@ -10,11 +10,13 @@ from conference.send_labels import (
     back_text,
     headline,
     pending_note,
+    sent_notice,
     subline,
     summary_title,
     totals_text,
 )
 from conference.send_run import Phase
+from utils.status import Tone
 
 D14 = date(2026, 11, 14)
 
@@ -97,3 +99,15 @@ def test_what_was_not_sent(nfes, text):
 ])
 def test_invoices_already_filed_are_told_not_held_back(count, note):
     assert already_sent_note(count) == note
+
+
+@pytest.mark.parametrize("nfe, index, notice", [
+    (None, {123: D14}, None),
+    (456, {123: D14}, None),
+    (123, {}, None),
+    (123, {123: D14}, ("Já enviada em 14/11.", Tone.WARNING)),
+    # A folder of another year: the day alone would read as this year's
+    (123, {123: date(2025, 12, 20)}, ("Já enviada em 20/12/2025.", Tone.WARNING)),
+])
+def test_panel_tells_an_invoice_already_filed(nfe, index, notice):
+    assert sent_notice(nfe, index, today=date(2026, 12, 4)) == notice
