@@ -7,7 +7,16 @@ import requests
 import responses
 
 import drivers
-from drivers import Delivery, DriverLookup, get_drivers, get_drivers_by_cte, sheet_label, sheet_status
+from drivers import (
+    CteLookup,
+    Delivery,
+    DriverLookup,
+    get_drivers,
+    get_drivers_by_cte,
+    get_invoices_by_cte,
+    sheet_label,
+    sheet_status,
+)
 
 BASE = "https://project.supabase.test"
 URL = f"{BASE}/rest/v1/entregas"
@@ -320,6 +329,80 @@ def test_by_cte_failure_is_quiet(configured, caplog):
     responses.get(URL, body=requests.ConnectionError("offline"))
 
     _assert_failed(get_drivers_by_cte({25440}), caplog)
+
+
+# get_invoices_by_cte (search by CT-e) ------------------------------------------------
+
+@responses.activate
+def test_invoices_by_cte_without_configuration_is_off(monkeypatch):
+    monkeypatch.setattr(drivers, "SUPABASE_URL", "")
+
+    assert get_invoices_by_cte([25440]) == CteLookup({}, None, "off")
+    assert len(responses.calls) == 0
+
+
+@responses.activate
+def test_invoices_by_cte_with_no_cte_makes_no_call(configured):
+    assert get_invoices_by_cte([]) == CteLookup({}, None, "ok")
+    assert len(responses.calls) == 0
+
+
+@responses.activate
+def test_invoices_by_cte_lists_each_invoice_with_driver_and_date(configured):
+    _serve([
+        _row(30, "Ana", "2026-11-12", cte=25000), _row(10, "Ana", "2026-11-12", cte=25000),
+        _row(20, "Bia", None, cte=25001), _row(99, "Fora", cte=26000),
+    ])
+
+    lookup = get_invoices_by_cte([25001, 25000])
+
+    assert lookup.state == "ok"
+    assert lookup.invoices == {
+        25000: {10: Delivery("Ana", date(2026, 11, 12)), 30: Delivery("Ana", date(2026, 11, 12))},
+        25001: {20: Delivery("Bia", None)},
+    }
+    assert list(lookup.invoices[25000]) == [10, 30]  # ascending, as the table shows them
+
+
+@responses.activate
+def test_invoices_by_cte_leaves_out_a_cte_outside_the_sheet(configured):
+    _serve([_row(10, cte=25000)])
+
+    assert set(get_invoices_by_cte([25000, 31337]).invoices) == {25000}
+
+
+@responses.activate
+def test_invoices_by_cte_skips_the_load_row_without_invoice(configured):
+    # A load issued with a single XML has a row with the CT-e and no NF-e: there is nothing to look up
+    _serve([_row(None, "Paulo", cte=25440), _row(7, "Paulo", cte=25441)])
+
+    assert get_invoices_by_cte([25440, 25441]).invoices == {25441: {7: Delivery("Paulo", date(2026, 11, 12))}}
+
+
+@responses.activate
+def test_invoices_by_cte_reads_in_batches_of_50(configured):
+    _serve([])
+
+    get_invoices_by_cte(range(1, 121))
+
+    assert [len(c["cte"][0].removeprefix("in.(").removesuffix(")").split(",")) for c in _data_calls()] == [50, 50, 20]
+
+
+@responses.activate
+def test_invoices_by_cte_reads_when_the_sheet_was_updated(configured):
+    _serve([_row(10, cte=25000)])
+
+    assert get_invoices_by_cte([25000]).updated_at == datetime(2026, 11, 19, 20, 10, 57, 104925, tzinfo=timezone.utc)
+
+
+@responses.activate
+def test_invoices_by_cte_failure_is_quiet(configured, caplog):
+    responses.get(URL, body=requests.ConnectionError("offline"))
+
+    lookup = get_invoices_by_cte([25440])
+
+    assert lookup == CteLookup({}, None, "failed")
+    assert any(record.levelname == "WARNING" for record in caplog.records)
 
 
 # sheet_label ---------------------------------------------------------------------

@@ -3,13 +3,14 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Callable, Iterable, Literal
+from typing import Callable, Iterable, Literal, TypeVar
 
 import requests
 
 from config import SUPABASE_ANON_KEY, SUPABASE_URL
 
 logger = logging.getLogger(__name__)
+T = TypeVar("T")
 
 TIMEOUT = (5, 15)
 BATCH_SIZE = 200
@@ -28,6 +29,13 @@ class Delivery:
 @dataclass(frozen=True)
 class DriverLookup:
     deliveries: dict[int, Delivery]
+    updated_at: datetime | None
+    state: Literal["off", "ok", "failed"]
+
+
+@dataclass(frozen=True)
+class CteLookup:
+    invoices: dict[int, dict[int, Delivery]]  # CT-e -> its NF-es in ascending order -> driver and date
     updated_at: datetime | None
     state: Literal["off", "ok", "failed"]
 
@@ -68,6 +76,29 @@ def get_drivers_by_cte(ctes: Iterable[int], session: requests.Session | None = N
     return _lookup(read, session)
 
 
+def get_invoices_by_cte(ctes: Iterable[int], session: requests.Session | None = None) -> CteLookup:
+    """The invoices of each CT-e, with driver and date, for the search by CT-e (D8). A CT-e outside the sheet,
+    or with only the row of a load without invoices, is left out. Never raises, as get_drivers."""
+    if not (SUPABASE_URL and SUPABASE_ANON_KEY):
+        return CteLookup({}, None, "off")
+    wanted = sorted(set(ctes))
+    if not wanted:
+        return CteLookup({}, None, "ok")
+
+    def read(http: requests.Session) -> tuple[dict[int, dict[int, Delivery]], datetime | None]:
+        found: dict[int, dict[int, Delivery]] = {}
+        rows = [row for row in _read_batches(http, "cte", wanted, CTE_BATCH_SIZE) if row["nfe"] is not None]
+        for row in sorted(rows, key=lambda row: int(row["nfe"])):
+            found.setdefault(int(row["cte"]), {})[int(row["nfe"])] = _delivery(row)
+        return found, _read_updated_at(http)
+
+    result = _read_safely(read, session)
+    if result is None:
+        return CteLookup({}, None, "failed")
+    invoices, updated_at = result
+    return CteLookup(invoices, updated_at, "ok")
+
+
 def sheet_status(lookup: DriverLookup | None, now: datetime) -> tuple[str, bool] | None:
     """Text shown beside the chips and whether it is a warning. None hides it (Supabase not configured,
     or no lookup yet)."""
@@ -99,16 +130,24 @@ def _lookup(
     read: Callable[[requests.Session], tuple[dict[int, Delivery], datetime | None]],
     session: requests.Session | None,
 ) -> DriverLookup:
+    result = _read_safely(read, session)
+    if result is None:
+        return DriverLookup({}, None, "failed")
+    deliveries, updated_at = result
+    return DriverLookup(deliveries, updated_at, "ok")
+
+
+def _read_safely(read: Callable[[requests.Session], T], session: requests.Session | None) -> T | None:
+    """What `read` returns, or None when the Supabase could not be read (logged)."""
     http = session or requests.Session()
     try:
-        deliveries, updated_at = read(http)
+        return read(http)
     except (requests.RequestException, ValueError, KeyError, TypeError):
         logger.warning("Could not read drivers from Supabase", exc_info=True)
-        return DriverLookup({}, None, "failed")
+        return None
     finally:
         if session is None:
             http.close()
-    return DriverLookup(deliveries, updated_at, "ok")
 
 
 def _get(http: requests.Session, params: list[tuple[str, str | int]]) -> list[dict]:
