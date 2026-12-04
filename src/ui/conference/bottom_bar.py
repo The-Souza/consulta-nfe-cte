@@ -5,16 +5,14 @@ import customtkinter as ctk
 from conference.batch import Summary
 from conference.labels import send_label, summary_parts
 from ui import theme
-from ui.widgets.buttons import link_button, set_enabled
+from ui.widgets.buttons import set_enabled
 
 
 class BottomBar(ctk.CTkFrame):
-    """The old flow link on the left; the ready/pending summary and "Enviar N canhotos" on the right (R21)."""
+    """The ready/pending summary and "Enviar N canhotos", on the right (R21)."""
 
-    def __init__(self, parent, on_legacy: Callable[[], None], on_send: Callable[[], None]):
+    def __init__(self, parent, on_send: Callable[[], None]):
         super().__init__(parent, fg_color=theme.TRANSPARENT)
-        link_button(self, "Usar o fluxo antigo", on_legacy).pack(side="left")
-
         self._send = ctk.CTkButton(
             self, text=send_label(0), compound="left", width=0, height=38, corner_radius=theme.RADIUS_INPUT,
             font=theme.font(theme.FONT_SIZE_INPUT, "bold"), command=on_send,

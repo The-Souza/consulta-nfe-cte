@@ -170,7 +170,7 @@ consulta-nfe-cte/
 │   ├── ui/
 │   │   ├── app.py      # Janela principal e navegação entre telas
 │   │   ├── conference/ # Tela de conferência (Upload)
-│   │   ├── frames/     # Telas: login, início, consulta, upload e fluxo antigo
+│   │   ├── frames/     # Telas: login, início, consulta e upload
 │   │   ├── widgets/    # Componentes reaproveitados
 │   │   └── workers/    # Threads: consulta, leitura, portal, imagens, renomear e enviar
 │   └── utils/          # Excel, arquivos, status, consulta de NF-e e resultados da consulta
