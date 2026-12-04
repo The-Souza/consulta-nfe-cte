@@ -8,6 +8,7 @@ from conference.photo import Status
 from ui import theme
 from ui.conference.photo_fields import PhotoFields
 from ui.icons import get_icon
+from ui.widgets.buttons import set_enabled
 from ui.widgets.image_view import ImageView
 from utils.status import Tone
 from ui.workers.images import Prepared
@@ -105,9 +106,11 @@ class PhotoPanel(ctk.CTkFrame):
 
     def _set_actions(self, enabled: bool) -> None:
         state = "normal" if enabled else "disabled"
-        for button in (self._confirm, self._discard):
-            if button.cget("state") != state:  # a CTk configure redraws the button: only on a change
-                button.configure(state=state)
+        # A CTk configure redraws the button: only on a change
+        if self._confirm.cget("state") != state:
+            set_enabled(self._confirm, enabled, "check")  # the icon is dimmed too, not only the text
+        if self._discard.cget("state") != state:
+            self._discard.configure(state=state)
 
     def _build_header(self, parent, on_previous, on_next) -> None:
         row = ctk.CTkFrame(parent, fg_color=theme.TRANSPARENT)
