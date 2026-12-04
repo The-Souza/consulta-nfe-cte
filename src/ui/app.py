@@ -10,13 +10,16 @@ from ui.frames.upload import UploadFrame
 from ui.titlebar import apply_titlebar
 from ui.window_size import fit_window, work_area
 
+# Logical px: the design's size of the Search and Upload screens, and the smallest that keeps them usable
+_WIDTH, _HEIGHT = 1180, 760
+_MIN_WIDTH, _MIN_HEIGHT = 1000, 640
+
 
 class App(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title("Canhotos")
-        self.geometry("520x500")
-        self.resizable(False, False)
+        self._fit_window()
 
         if ICON_FILE.exists():
             self.iconbitmap(str(ICON_FILE))
@@ -58,8 +61,6 @@ class App(ctk.CTk):
         self._user_name = user_name
         self._credentials = (email, password)
         self._login_frame.pack_forget()
-        self.geometry("520x500")
-        self.resizable(False, False)
         self._home_frame = HomeFrame(
             self,
             user_name=user_name,
@@ -72,7 +73,6 @@ class App(ctk.CTk):
     def _show_search(self) -> None:
         if self._home_frame:
             self._home_frame.pack_forget()
-        self._large_window(1180, 760, 1000, 640)
         self._search_frame = SearchFrame(
             self, self.session, self._user_name,
             on_logout=self._back_to_login,
@@ -84,7 +84,6 @@ class App(ctk.CTk):
     def _show_upload(self) -> None:
         if self._home_frame:
             self._home_frame.pack_forget()
-        self._large_window(1180, 760, 1000, 640)
         self._upload_frame = UploadFrame(
             self, self.session, self._user_name,
             on_logout=self._back_to_login,
@@ -99,7 +98,6 @@ class App(ctk.CTk):
                 frame.destroy()
         self._search_frame = None
         self._upload_frame = None
-        self._compact_window()
         if self._home_frame:
             self._home_frame.pack(fill="both", expand=True)
 
@@ -117,20 +115,13 @@ class App(ctk.CTk):
 
         self._login_frame.reset()
         self._login_frame.pack(fill="both", expand=True)
-        self._compact_window()
 
-    def _large_window(self, width: int, height: int, min_width: int, min_height: int) -> None:
-        """Search/Upload size, reduced to fit small or zoomed screens (e.g. 1366×768 laptops)."""
+    def _fit_window(self) -> None:
+        """One size for every screen (the user resizes it at will), reduced to fit small or zoomed screens
+        (e.g. 1366×768 laptops)."""
         fit = fit_window(
-            width=width, height=height, min_width=min_width, min_height=min_height,
+            width=_WIDTH, height=_HEIGHT, min_width=_MIN_WIDTH, min_height=_MIN_HEIGHT,
             area=work_area(self), scaling=ctk.ScalingTracker.get_window_scaling(self),
         )
-        self.resizable(True, True)
         self.minsize(fit.min_width, fit.min_height)
         self.geometry(f"{fit.width}x{fit.height}+{fit.x}+{fit.y}")
-
-    def _compact_window(self) -> None:
-        """Login/Home size. The minimum set by Search/Upload must go too, or Tk keeps the window wide."""
-        self.minsize(1, 1)
-        self.geometry("520x500")
-        self.resizable(False, False)
