@@ -163,9 +163,9 @@ def _cell(row: tuple, letter: str | None):
 def _parse_row(row: tuple, line: int, columns: Columns) -> Entry | Ignored:
     nfe = parse_number(_cell(row, columns.nfe))
     cte = parse_number(_cell(row, columns.cte))
-    if nfe is INVALID:
+    if isinstance(nfe, _Invalid):
         return Ignored(line, "NF-e com texto")
-    if cte is INVALID:
+    if isinstance(cte, _Invalid):
         return Ignored(line, "CT-e com texto")
     if nfe is None and cte is None:
         return Ignored(line, "sem NF-e nem CT-e")
@@ -173,7 +173,7 @@ def _parse_row(row: tuple, line: int, columns: Columns) -> Entry | Ignored:
     if _blank(driver):
         return Ignored(line, "sem motorista")
     delivered = parse_date(_cell(row, columns.date))
-    if delivered is INVALID:
+    if isinstance(delivered, _Invalid):
         return Ignored(line, "data inválida")
     return Entry(nfe=nfe, cte=cte, driver=str(driver).strip(), date=delivered, line=line)
 
@@ -188,9 +188,12 @@ def read_entries(path: Path, columns: Columns) -> tuple[list[Entry], list[Ignore
             if all(_blank(v) for v in row):  # Excel often keeps formatted empty rows at the end
                 continue
             result = _parse_row(row, line, columns)
-            (parsed if isinstance(result, Entry) else ignored).append(result)
+            if isinstance(result, Entry):
+                parsed.append(result)
+            else:
+                ignored.append(result)
 
-    def key(entry: Entry) -> tuple[str, int]:
+    def key(entry: Entry) -> tuple[str, int | None]:  # a row without NF-e always has a CT-e
         return ("nfe", entry.nfe) if entry.nfe is not None else ("cte", entry.cte)
 
     last = {key(e): e.line for e in parsed}

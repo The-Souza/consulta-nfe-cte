@@ -119,6 +119,8 @@ def process(path: str | Path, use_ocr: bool = True) -> CanhotoResult:
             _upright_without_qr(result, img)
             if use_ocr:
                 _from_ocr(result)
+        if result.upright is None:
+            raise ValueError("the photo could not be opened again upright")  # logged below, as any failure
         result.sharpness = comparable_sharpness(result.upright)
     except Exception:
         logger.exception("Unexpected failure reading %s", result.path.name)

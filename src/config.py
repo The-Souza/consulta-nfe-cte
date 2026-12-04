@@ -8,8 +8,8 @@ from dotenv import load_dotenv
 _base = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1]
 load_dotenv(_base / ".env")
 
-LOGIN_URL    = os.getenv("LOGIN_URL")
-CANHOTOS_URL = os.getenv("CANHOTOS_URL")
+LOGIN_URL    = os.getenv("LOGIN_URL", "")
+CANHOTOS_URL = os.getenv("CANHOTOS_URL", "")
 
 QUERY_HEADERS = {
     "accept":        "application/json, text/plain, */*",

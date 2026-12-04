@@ -93,10 +93,12 @@ def reloaded(
                 del discarded[photo.name]  # another file under the discarded name: it is reviewed (#75)
                 photos.append(photo)
             continue
-        unchanged = kept is not None and kept.file_hash != "" and kept.file_hash == photo.file_hash
-        if unchanged and photo.name in confirmed_before and not photo.confirmed:
-            kept.confirmed = False
-        photos.append(kept if unchanged else photo)
+        if kept is not None and kept.file_hash != "" and kept.file_hash == photo.file_hash:
+            if photo.name in confirmed_before and not photo.confirmed:
+                kept.confirmed = False
+            photos.append(kept)
+        else:
+            photos.append(photo)
     known_names = {photo.name for photo in known}
     being_read = set(listed) - known_names
     photos += [photo for name, photo in current.items() if name in being_read and not photo.discarded]
@@ -277,7 +279,7 @@ class Batch:
         """
         statuses = self._statuses()
         order = {name: index for index, name in enumerate(self._photos)}
-        place = order.get(after, -1)
+        place = order.get(after, -1) if after is not None else -1
         for names in (list(shown), list(self._photos)):
             rotated = [n for n in names if order.get(n, -1) > place] + [n for n in names if order.get(n, -1) <= place]
             for name in rotated:
@@ -317,6 +319,6 @@ class Batch:
         ready = [self._photos[name] for name, status in statuses.items() if status is Status.READY]
         return Summary(
             ready=len(ready),
-            ready_dates=sorted({photo.date for photo in ready}),
+            ready_dates=sorted({photo.date for photo in ready if photo.date is not None}),  # a ready photo has one
             pending=len(statuses) - len(ready),
         )

@@ -74,7 +74,13 @@ def retry_items(results: Iterable[Result]) -> list[Item]:
 
 def send_items(batch: Batch, found: list[Group]) -> list[Item]:
     """The send queue: the groups in date order, each in its list order (R3)."""
-    return [Item(name, batch.photo(name).nfe, group.day) for group in found for name in group.names]
+    items = []
+    for group in found:
+        for name in group.names:
+            nfe = batch.photo(name).nfe
+            if nfe is not None:  # a ready photo always has one
+                items.append(Item(name, nfe, group.day))
+    return items
 
 
 def groups(batch: Batch) -> tuple[list[Group], int]:
@@ -83,7 +89,7 @@ def groups(batch: Batch) -> tuple[list[Group], int]:
     by_day: dict[date, list[str]] = {}
     pending = 0
     for photo, status in batch.rows():
-        if status is Status.READY:
+        if status is Status.READY and photo.date is not None:  # a ready photo always has one
             by_day.setdefault(photo.date, []).append(photo.name)
         else:
             pending += 1

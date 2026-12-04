@@ -101,7 +101,9 @@ def send(changes: Changes, config: SyncConfig, session: requests.Session | None 
     # The primary key is a full unique index, so PostgREST can merge on it (the nfe/cte ones are partial)
     updated = [{"id": table_id, **_payload(e, updated_at)} for table_id, e in changes.updated]
     # Every row of a request must have the same keys, so new and updated rows never share one
-    requests_to_send = [({}, "return=minimal", batch) for batch in _batches(new)] + [
+    requests_to_send: list[tuple[dict[str, str], str, list[dict]]] = [
+        ({}, "return=minimal", batch) for batch in _batches(new)
+    ] + [
         ({"on_conflict": "id"}, "resolution=merge-duplicates,return=minimal", batch) for batch in _batches(updated)
     ]
 

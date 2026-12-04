@@ -83,7 +83,7 @@ class SendSheetWindow(ctk.CTk):
         if self._auto.get() and not problem:
             self._start_watching()
 
-    def resizable(self, width: bool = None, height: bool = None):
+    def resizable(self, width: bool | None = None, height: bool | None = None):
         result = super().resizable(width, height)
         # CustomTkinter re-creates the native window here and the new one comes without our color
         apply_titlebar(self)
@@ -370,7 +370,9 @@ class SendSheetWindow(ctk.CTk):
             text = "Escolha a planilha." if not self._path.get() else f"Escolha a coluna de {', '.join(missing)}."
             self._show_result_card(Tone.ERROR, "Não foi possível enviar", message=text)
             return
-        columns = Columns(nfe=chosen["nfe"], driver=chosen["driver"], date=chosen["date"], cte=chosen["cte"])
+        # The required ones were checked just above: the empty fallback never happens
+        columns = Columns(nfe=chosen["nfe"] or "", driver=chosen["driver"] or "", date=chosen["date"] or "",
+                          cte=chosen["cte"])
         path, titles = self._path.get(), self._titles()
 
         self._sending = True
