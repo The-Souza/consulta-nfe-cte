@@ -50,7 +50,7 @@ def back_text(pending: int) -> str:
 
 
 def subline(phase: Phase, remaining: int) -> str | None:
-    """Below the headline: a warning while it runs, and at the end what stays in the review."""
+    """Beside the totals: a warning while it runs, and at the end what stays in the review."""
     if phase not in (Phase.DONE, Phase.STOPPED):
         return "não feche o app durante o envio"
     if not remaining:

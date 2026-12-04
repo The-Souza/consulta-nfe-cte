@@ -8,6 +8,7 @@ from conference.photo import Status
 from ui import theme
 from ui.conference.photo_fields import PhotoFields
 from ui.icons import get_icon
+from ui.widgets.buttons import set_enabled
 from ui.widgets.image_view import ImageView
 from utils.status import Tone
 from ui.workers.images import Prepared
@@ -19,6 +20,8 @@ _DATE_CAPTION = "Data escrita no canhoto (recorte)"
 _NARROW_DATE_CAPTION = "Data no canhoto (recorte)"
 _FIELDS_GAP = 14  # between the date crop and the fields
 _FIELDS_MIN_WIDTH = 300  # NF-e and date side by side without cutting the values nor their origins
+_HINT = "↑ ↓ navegar  ·  1–9 data  ·  Enter confirmar e ir para a próxima"
+_SHORT_HINT = "↑ ↓ navegar  ·  1–9 data  ·  Enter confirmar"
 _EMPTY = "Selecione uma foto na lista."
 _LOADING = "Preparando a foto…"
 _SEARCHING = "Procurando a data…"
@@ -84,17 +87,30 @@ class PhotoPanel(ctk.CTkFrame):
             command=on_discard,
         )
         self._discard.pack(side="right", padx=(0, 10))
-        # The keyboard of the review (R16), on its own line: beside the buttons a narrow window cut it
-        ctk.CTkLabel(
-            parent, text="↑ ↓ navegar  ·  1–9 data  ·  Enter confirmar e ir para a próxima", anchor="w",
-            text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM),
-        ).pack(side="bottom", fill="x", pady=(12, 0))
+        # The keyboard of the review (R16) at the left of the buttons, as in the design. A narrower panel gets
+        # the short text, and wraps it as a last resort, instead of cutting it
+        font = theme.font(theme.FONT_SIZE_SM)
+        hint = ctk.CTkLabel(row, text=_HINT, anchor="w", justify="left", text_color=theme.TEXT_MUTED, font=font)
+        hint.pack(side="left", fill="x", expand=True, padx=(0, 10))
+
+        def fit(_event=None) -> None:
+            # winfo sizes are physical pixels; the font measures and CTk's wraplength are logical
+            scaling = ctk.ScalingTracker.get_widget_scaling(row)
+            buttons = self._confirm.winfo_reqwidth() + self._discard.winfo_reqwidth()
+            free = max(int((row.winfo_width() - buttons) / scaling) - 30, 120)
+            text = _HINT if font.measure(_HINT) <= free else _SHORT_HINT
+            if hint.cget("text") != text or hint.cget("wraplength") != free:
+                hint.configure(text=text, wraplength=free)
+
+        row.bind("<Configure>", fit)
 
     def _set_actions(self, enabled: bool) -> None:
         state = "normal" if enabled else "disabled"
-        for button in (self._confirm, self._discard):
-            if button.cget("state") != state:  # a CTk configure redraws the button: only on a change
-                button.configure(state=state)
+        # A CTk configure redraws the button: only on a change
+        if self._confirm.cget("state") != state:
+            set_enabled(self._confirm, enabled, "check")  # the icon is dimmed too, not only the text
+        if self._discard.cget("state") != state:
+            self._discard.configure(state=state)
 
     def _build_header(self, parent, on_previous, on_next) -> None:
         row = ctk.CTkFrame(parent, fg_color=theme.TRANSPARENT)
@@ -162,7 +178,7 @@ class PhotoPanel(ctk.CTkFrame):
         self._date_caption.pack(anchor="w")
         self._date = ImageView(
             box, bg=theme.INPUT_BG, width=_DATE_BOX_WIDTH, height=_DATE_BOX_HEIGHT, corner_radius=theme.RADIUS_INPUT,
-            border_width=2, border_color=theme.STATUS["warning"][0],
+            border_width=1, border_color=theme.BORDER,
         )
         self._date.pack(anchor="w", pady=(6, 0))
         self._date.pack_propagate(False)
