@@ -18,7 +18,7 @@ from ui.widgets.results_table import STYLE, Column, configure_style, scaled
 from ui.widgets.scrollbar import hide_frame_scrollbar_when_idle, hide_when_idle, use_theme_width
 from utils.status import Tone
 
-_CARDS_WIDTH = 280
+_CARDS_WIDTH = 360  # as in the design: up to about the end of the second step
 # (id, heading, width, anchor, stretch)
 _COLUMNS: list[Column] = [
     ("n",      "Nº",        40,  "center", False),
@@ -89,38 +89,48 @@ class SendView(ctk.CTkFrame):
     # ------------------------------------------------------------------
 
     def _build_header(self) -> None:
+        """As in the design: the icon in a column of its own at the left; beside it the headline with the
+        counter, the bar and the totals; Pausar at the right."""
         card = ctk.CTkFrame(self, fg_color=theme.SURFACE, corner_radius=theme.RADIUS_CARD, border_width=1,
                             border_color=theme.BORDER)
         card.pack(fill="x")
         row = ctk.CTkFrame(card, fg_color=theme.TRANSPARENT)
-        row.pack(fill="x", padx=20, pady=(18, 0))
+        row.pack(fill="x", padx=20, pady=18)
         self._icon = ctk.CTkLabel(row, text="", width=48, height=48, corner_radius=12)
-        self._icon.pack(side="left", padx=(0, 14))
+        self._icon.pack(side="left", padx=(0, 20))
         self._pause = ctk.CTkButton(
             row, text="Pausar", width=110, height=36, corner_radius=theme.RADIUS_INPUT, fg_color=theme.TRANSPARENT,
             hover_color=theme.SURFACE_2, border_width=1, border_color=theme.BORDER_INPUT, text_color=theme.TEXT,
             text_color_disabled=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_INPUT), command=self._toggle_pause,
         )
-        self._pause.pack(side="right")
-        self._counter = ctk.CTkLabel(row, text="", text_color=theme.TEXT, font=theme.font(theme.FONT_SIZE_LG, mono=True))
-        self._counter.pack(side="right", padx=(0, theme.SPACE_LG))
-        texts = ctk.CTkFrame(row, fg_color=theme.TRANSPARENT)
+        self._pause.pack(side="right", padx=(20, 0))
+        texts = self._texts = ctk.CTkFrame(row, fg_color=theme.TRANSPARENT)
         texts.pack(side="left", fill="x", expand=True)
-        self._headline = ctk.CTkLabel(texts, text="", anchor="w", height=24, text_color=theme.TEXT,
+        top = ctk.CTkFrame(texts, fg_color=theme.TRANSPARENT)
+        top.pack(fill="x")
+        self._counter = ctk.CTkLabel(top, text="", height=24, text_color=theme.TEXT_MUTED,
+                                     font=theme.font(theme.FONT_SIZE_SM, mono=True))
+        self._counter.pack(side="right")
+        self._headline = ctk.CTkLabel(top, text="", anchor="w", height=24, text_color=theme.TEXT,
                                       font=theme.font(17, "bold"))
-        self._headline.pack(fill="x")
-        self._subline = ctk.CTkLabel(texts, text="", anchor="w", height=18, text_color=theme.TEXT_MUTED,
-                                     font=theme.font(theme.FONT_SIZE_SM))
-        self._subline.pack(fill="x")
-        self._bar = ctk.CTkProgressBar(card, height=8, corner_radius=4, fg_color=theme.SURFACE_2)
-        self._bar.pack(fill="x", padx=20, pady=(14, 0))
-        self._totals = ctk.CTkLabel(card, text="", anchor="w", height=18, text_color=theme.TEXT_MUTED,
+        self._headline.pack(side="left", fill="x", expand=True)
+        self._bar = ctk.CTkProgressBar(texts, height=8, corner_radius=4, fg_color=theme.SURFACE_2)
+        self._bar.pack(fill="x", pady=(theme.SPACE_SM, 0))
+        bottom = ctk.CTkFrame(texts, fg_color=theme.TRANSPARENT)
+        bottom.pack(fill="x", pady=(theme.SPACE_SM, 0))
+        self._totals = ctk.CTkLabel(bottom, text="", anchor="w", height=18, text_color=theme.TEXT_MUTED,
                                     font=theme.font(theme.FONT_SIZE_SM))
-        self._totals.pack(fill="x", padx=20, pady=(theme.SPACE_SM, 16))
+        self._totals.pack(side="left")
+        self._subline = ctk.CTkLabel(bottom, text="", anchor="w", height=18, text_color=theme.TEXT_MUTED,
+                                     font=theme.font(theme.FONT_SIZE_SM))
+        self._subline.pack(side="left", fill="x", expand=True, padx=(theme.SPACE_LG, 0))
 
     def _build_footer(self, on_retry, on_open_sent, on_back, on_new_batch) -> None:
-        # Packed below the body only at the end (R9)
-        self._footer = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT)
+        # Its room is kept from the start, at the height of its buttons: the table does not shrink when the
+        # buttons show up at the end (R9). Packed before the body, so a short window squeezes the table instead.
+        self._footer = ctk.CTkFrame(self, fg_color=theme.TRANSPARENT, height=38)
+        self._footer.pack(fill="x", side="bottom", pady=(theme.SPACE_LG, 0))
+        self._footer.pack_propagate(False)
 
         def button(text: str, command: Callable[[], None], primary: bool = False) -> ctk.CTkButton:
             return ctk.CTkButton(
@@ -256,7 +266,7 @@ class SendView(ctk.CTkFrame):
             self._pause.pack_forget()
         else:
             if not self._pause.winfo_ismapped():
-                self._pause.pack(side="right", before=self._counter)
+                self._pause.pack(side="right", padx=(20, 0), before=self._texts)
             self._pause.configure(text="Continuar" if phase is Phase.PAUSED else "Pausar",
                                   state="disabled" if phase is Phase.PAUSING else "normal")
         self._draw_cards()
@@ -293,10 +303,7 @@ class SendView(ctk.CTkFrame):
         for widget in (self._new_batch, self._back, self._open_sent, self._retry, self._failed):
             widget.pack_forget()
         if not done:
-            self._footer.pack_forget()
             return
-        # Before the body, so a short window squeezes the table, never the buttons
-        self._footer.pack(fill="x", side="bottom", pady=(theme.SPACE_LG, 0), before=self._body)
         self._new_batch.pack(side="right")
         # Back whenever photos stayed in the review: the pending ones, or only the failures
         if remaining:
