@@ -14,7 +14,7 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 - Upload: o painel da foto avisa "Já enviada em 14/11." quando a NF-e já está em `enviados/` ou `ja-aprovadas/`. O aviso não impede o envio: o portal decide.
 
 ### Removido
-- Upload: o fluxo antigo (Renomear → Enviar) e o link "Usar o fluxo antigo". A conferência é o único caminho do upload.
+- Upload: o fluxo antigo (Renomear → Enviar) e o link "Usar o fluxo antigo". A conferência é o único caminho do upload. Fotos que ficaram em `renomeadas/` sem ser enviadas precisam voltar para a pasta de trabalho para aparecer na conferência.
 
 ### Corrigido
 - Upload: em janelas estreitas (a partir de 1000 px de largura), a conferência dá mais espaço ao painel da foto. A lista e o recorte da data ficam um pouco mais estreitos, e os campos NF-e e Data de entrega não são mais cortados. Em telas baixas, como a de um notebook 1366×768 com zoom de 125%, o modal "Comparar as duas" cabe inteiro na janela, com os botões lado a lado.
