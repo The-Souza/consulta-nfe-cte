@@ -1,14 +1,15 @@
 """Filters, counts and texts of the search screen, kept out of the UI so they can be tested.
 
 A result row is the dict built by the search worker: {"NF-e", "CT-e", "Imagem", "Status", "Motorista", "Entrega"}.
+In a search by CT-e, a CT-e outside the sheet has a row of its own, with no invoice ("NF-e" is "-").
 """
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Callable
+from typing import Callable, Iterable, Mapping
 
-from utils.status import CONNECTION_FAILED, SEARCH_NO_CTE, SEARCH_NOT_FOUND, SEARCH_OK
+from utils.status import CONNECTION_FAILED, CTE_NOT_IN_SHEET, SEARCH_NO_CTE, SEARCH_NOT_FOUND, SEARCH_OK
 
 Row = dict
 _NO_CTE = ("-", "")
@@ -52,7 +53,7 @@ def driver_groups(rows: list[Row]) -> list[DriverGroup]:
     outside the sheet always last."""
     counts: Counter[str] = Counter()
     dates: dict[str, set[date]] = defaultdict(set)
-    for r in rows:
+    for r in _invoices_only(rows):
         counts[r["Motorista"]] += 1
         if r["Entrega"]:
             dates[r["Motorista"]].add(r["Entrega"])
@@ -71,7 +72,7 @@ def driver_filter_text(count: int, driver: str, chip: str) -> str:
 
 def cte_multiplicity(rows: list[Row]) -> dict[str, int]:
     """How many invoices of the query share each CT-e (for the "×N" mark)."""
-    return dict(Counter(r["CT-e"] for r in rows if r["CT-e"] not in _NO_CTE))
+    return dict(Counter(r["CT-e"] for r in _invoices_only(rows) if r["CT-e"] not in _NO_CTE))
 
 
 def cte_counts(rows: list[Row]) -> list[tuple[str, int]]:
@@ -83,6 +84,29 @@ def cte_counts(rows: list[Row]) -> list[tuple[str, int]]:
         return (-count, *number)
 
     return sorted(cte_multiplicity(rows).items(), key=order)
+
+
+def cte_invoices(ctes: list[int], found: Mapping[int, Iterable[int]]) -> list[int]:
+    """The invoices to query in a search by CT-e: CT-e by CT-e in the query order, each one's invoices as
+    `found` lists them (ascending), and an invoice of two CT-es once."""
+    invoices: dict[int, None] = {}
+    for cte in ctes:
+        invoices.update(dict.fromkeys(found.get(cte, ())))
+    return list(invoices)
+
+
+def missing_cte_rows(ctes: list[int], found: Mapping[int, Iterable[int]]) -> list[Row]:
+    """One row per CT-e of the query without invoices in the sheet, in the query order."""
+    return [
+        {"NF-e": "-", "CT-e": str(cte), "Imagem": "-", "Status": CTE_NOT_IN_SHEET, "Motorista": NO_DRIVER,
+         "Entrega": None}
+        for cte in ctes if cte not in found
+    ]
+
+
+def _invoices_only(rows: list[Row]) -> list[Row]:
+    """Without the rows of CT-es outside the sheet: they are no invoice of their CT-e nor of any driver."""
+    return [r for r in rows if r["Status"] != CTE_NOT_IN_SHEET]
 
 
 def _count(n: int, singular: str, plural: str) -> str:

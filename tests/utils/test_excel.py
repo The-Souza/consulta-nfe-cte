@@ -79,6 +79,20 @@ def test_export_writes_query_and_cte_summary_sheets(tmp_path, monkeypatch):
     assert sheets["Resumo CT-e"].values.tolist() == [["25540", "3"], ["5533", "1"]]
 
 
+def test_export_of_a_cte_query_keeps_every_row_and_is_named_after_the_invoices(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    missing = {"NF-e": "-", "CT-e": "31337", "Imagem": "-", "Status": "CT-e não encontrado na planilha",
+               "Motorista": "", "Entrega": None}
+
+    filename = export_excel([_invoice(1, "25540"), _invoice(3, "25540"), missing])
+
+    assert filename == "consulta_nfe_1_3.xlsx"
+    sheets = pd.read_excel(tmp_path / filename, sheet_name=None, dtype=str)
+    assert sheets["Consulta"]["NF-e"].tolist() == ["1", "3", "-"]
+    assert sheets["Consulta"]["Status"].tolist()[-1] == "CT-e não encontrado na planilha"
+    assert sheets["Resumo CT-e"].values.tolist() == [["25540", "2"]]
+
+
 def test_export_without_ctes_keeps_an_empty_summary_sheet(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
