@@ -1,6 +1,7 @@
 """Texts of the review screen that depend on the photos (the UI only draws them)."""
 
 from dataclasses import dataclass
+import datetime as dt
 from datetime import date
 
 from conference.batch import Chip, ConfirmResult, DateResult, Summary
@@ -97,7 +98,7 @@ def nfe_origin(photo: Photo) -> tuple[str, Tone]:
     if photo.nfe is None:
         return "não lida", Tone.ERROR
     # An unknown or missing origin (a progress file edited by hand) is a number to check, not a broken screen.
-    return _NFE_ORIGINS.get(photo.nfe_source, _NFE_ORIGINS["ocr"])
+    return _NFE_ORIGINS.get(photo.nfe_source or "ocr", _NFE_ORIGINS["ocr"])
 
 
 def date_origin(photo: Photo) -> tuple[str, Tone]:
@@ -125,7 +126,7 @@ class Fields:
     date: str
     date_origin: tuple[str, Tone]
     date_locked: bool  # the portal's date: read-only, blue border (R14)
-    batch_dates: tuple[date, ...]  # the buttons, matching the 1–9 shortcuts
+    batch_dates: tuple[dt.date, ...]  # the buttons, matching the 1–9 shortcuts; `date` is the field above
     hint: str | None
 
 

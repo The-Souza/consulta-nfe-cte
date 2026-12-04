@@ -1,8 +1,8 @@
 """One photo under review: invoice number, delivery date, confirmation and status."""
 
-# Photo has a `date` property, which would shadow the `date` type in the annotations written after it.
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import Enum
@@ -74,9 +74,12 @@ class Photo:
     def date_locked(self) -> bool:
         return self.system is not None and self.system.delivery is not None
 
+    # The annotations below this property use `dt.date`: inside the class, `date` is the property itself
     @property
-    def date(self) -> date | None:
-        return self.system.delivery if self.date_locked else self.typed_date
+    def date(self) -> dt.date | None:
+        if self.system is not None and self.system.delivery is not None:
+            return self.system.delivery
+        return self.typed_date
 
     @property
     def date_source(self) -> DateSource | None:
@@ -95,7 +98,7 @@ class Photo:
         self.confirmed = False
         self.system = None
 
-    def set_typed_date(self, value: date | None) -> None:
+    def set_typed_date(self, value: dt.date | None) -> None:
         if self.date_locked:
             raise DateLocked(self.name)
         if value != self.typed_date:

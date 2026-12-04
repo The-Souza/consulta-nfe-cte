@@ -166,9 +166,10 @@ def _photo_labels(found: dict[str, _Word]) -> dict[str, _Word]:
 
 def _columns(words: dict[str, _Word]) -> tuple[float, float] | None:
     """Where DATA and IDENTIFICAÇÃO are, from at least two labels: one alone gives no size for the box."""
-    data, recebimento, identificacao = (
+    lefts: list[float | None] = [
         words[label].left if label in words else None for label in (DATA, RECEBIMENTO, IDENTIFICACAO)
-    )
+    ]
+    data, recebimento, identificacao = lefts
     if identificacao is None and data is not None and recebimento is not None and recebimento > data:
         identificacao = _estimated_identificacao(data, recebimento)
     if data is None and recebimento is not None and identificacao is not None and identificacao > recebimento:

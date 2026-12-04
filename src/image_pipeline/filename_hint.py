@@ -42,7 +42,8 @@ def hint_from_filename(path: str) -> FilenameHint | None:
         match = pattern.fullmatch(name)
         if match:
             try:
-                return FilenameHint(source, datetime(*map(int, match.groups())))
+                year, month, day, hour, minute, second = map(int, match.groups())
+                return FilenameHint(source, datetime(year, month, day, hour, minute, second))
             except ValueError:
                 return None
     return None

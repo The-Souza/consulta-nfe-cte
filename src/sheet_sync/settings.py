@@ -81,8 +81,8 @@ def load_prefs(path: Path = PREFS_FILE) -> Prefs:
     )
     return Prefs(
         path=data["path"] if isinstance(data.get("path"), str) else "",
-        columns=dict(columns) if valid_columns else {},
-        titles=dict(titles) if valid_titles else {},
+        columns=dict(columns) if isinstance(columns, dict) and valid_columns else {},
+        titles=dict(titles) if isinstance(titles, dict) and valid_titles else {},
         auto_send=data["auto_send"] if isinstance(data.get("auto_send"), bool) else False,
     )
 

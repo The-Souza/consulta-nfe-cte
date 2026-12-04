@@ -27,12 +27,12 @@ _UNDO_TURN = {
     270: cv2.ROTATE_90_CLOCKWISE,
 }
 
-_QR_TARGET = np.float32([
+_QR_TARGET = np.array([
     [QR_LEFT, QR_TOP],
     [QR_LEFT + PX_PER_QR, QR_TOP],
     [QR_LEFT + PX_PER_QR, QR_TOP + PX_PER_QR],
     [QR_LEFT, QR_TOP + PX_PER_QR],
-])
+], dtype=np.float32)
 
 _WHITE = (255, 255, 255)
 
