@@ -24,19 +24,7 @@ _SEARCH_TONES = {
     CONNECTION_FAILED: Tone.CONNECTION,
 }
 
-_RENAME_STATUS = {
-    "ok": ("Renomeada", Tone.OK),
-    "duplicata": ("Duplicata", Tone.WARNING),
-    "nao_encontrada": ("Não lida", Tone.ERROR),
-    "erro": ("Erro", Tone.ERROR),
-}
-
 
 def search_tone(label: str) -> Tone:
     """Tone of a search result; any unknown label is an error message from the API."""
     return _SEARCH_TONES.get(label, Tone.ERROR)
-
-
-def rename_status(key: str) -> tuple[str, Tone]:
-    """Label and tone of a rename result key produced by the rename worker."""
-    return _RENAME_STATUS.get(key, _RENAME_STATUS["erro"])

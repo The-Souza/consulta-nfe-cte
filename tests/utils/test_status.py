@@ -31,22 +31,5 @@ def test_search_tone_for_any_other_text_is_error(label):
     assert status.search_tone(label) is Tone.ERROR
 
 
-@pytest.mark.parametrize(
-    ("key", "expected"),
-    [
-        ("ok", ("Renomeada", Tone.OK)),
-        ("duplicata", ("Duplicata", Tone.WARNING)),
-        ("nao_encontrada", ("Não lida", Tone.ERROR)),
-        ("erro", ("Erro", Tone.ERROR)),
-    ],
-)
-def test_rename_status_for_known_keys(key, expected):
-    assert status.rename_status(key) == expected
-
-
-def test_rename_status_for_unknown_key_is_error():
-    assert status.rename_status("something-new") == ("Erro", Tone.ERROR)
-
-
 def test_every_tone_has_theme_colors():
     assert {tone.value for tone in Tone} <= set(theme.STATUS)

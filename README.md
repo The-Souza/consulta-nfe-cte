@@ -25,16 +25,15 @@ A última versão do executável está sempre disponível em:
 
 ### Upload Canhotos
 
-- **Etapa 1 — Renomear:** lê imagens (`.jpg`, `.jpeg` e `.png`) de uma pasta, detecta o número de NF-e via OCR (Tesseract) e renomeia os arquivos para `<nfe>.jpg` em `<pasta>/renomeadas/`
-- **Etapa 2 — Upload:** envia os canhotos renomeados para o sistema; NF-es não `PENDENTE` vão para `nao-pendentes/`, enviadas para `pendentes/`
-- Input de data com máscara automática (DD/MM/AAAA)
-- Histórico de renomeações e uploads com restauração em um clique
+- **Carregar:** a pasta de trabalho guarda as fotos dos canhotos (`.jpg`, `.jpeg` e `.png`), de vários dias misturados. O app lê a NF-e de cada uma em segundo plano, pelo QR code do canhoto ou, sem ele, por OCR (Tesseract)
+- **Conferir:** lista com NF-e, data e status de cada foto, com filtros e ações em lote; o painel mostra a foto na posição certa e a data escrita no canhoto, ampliada. O app consulta o portal em segundo plano e avisa duplicatas, NF-es já enviadas e canhotos que não serão aceitos. Dá para conferir só pelo teclado, e o andamento fica salvo na pasta
+- **Enviar:** resumo por data de entrega e envio com andamento, pausa e "Tentar de novo" nas falhas. Só canhotos `PENDENTE` recebem a imagem; as enviadas vão para `enviados/` e as já aprovadas para `ja-aprovadas/`, na pasta da data de entrega, e a foto original para `originais/`
 
 ## Requisitos
 
 - Python 3.13+
 - Dependências listadas em `requirements.txt`
-- [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki) instalado (necessário para a etapa de renomear)
+- [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki) instalado (usado para ler a NF-e das fotos sem QR code)
 
 ## Instalação e execução
 
@@ -170,9 +169,9 @@ consulta-nfe-cte/
 │   ├── ui/
 │   │   ├── app.py      # Janela principal e navegação entre telas
 │   │   ├── conference/ # Tela de conferência (Upload)
-│   │   ├── frames/     # Telas: login, início, consulta, upload e fluxo antigo
+│   │   ├── frames/     # Telas: login, início, consulta e upload
 │   │   ├── widgets/    # Componentes reaproveitados
-│   │   └── workers/    # Threads: consulta, leitura, portal, imagens, renomear e enviar
+│   │   └── workers/    # Threads: consulta, leitura, portal, imagens e envio
 │   └── utils/          # Excel, arquivos, status, consulta de NF-e e resultados da consulta
 ├── tests/              # Testes (pytest), nas mesmas pastas da src/; core/ testa os módulos soltos
 ├── tools/              # Scripts de desenvolvimento (ícones, recortes de teste)

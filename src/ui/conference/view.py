@@ -113,7 +113,7 @@ class ConferenceView(ctk.CTkFrame):
     """The new upload screen: load the photos of the work folder and review them (Etapa 6)."""
 
     def __init__(self, parent, user_name: str, on_logout: Callable[[], None], on_back: Callable[[], None] | None,
-                 on_legacy: Callable[[], None], session=None, relogin: Callable[[], object] | None = None):
+                 session=None, relogin: Callable[[], object] | None = None):
         super().__init__(parent, fg_color=theme.BG, corner_radius=0)
         self._session = session
         self._relogin = relogin
@@ -161,7 +161,7 @@ class ConferenceView(ctk.CTkFrame):
         self._build_header(main)
         self.banner = Banner(main, theme.BG, rounded=True)
         self.banner.pack(fill="x", pady=(0, theme.SPACE_SM))
-        self.bottom = BottomBar(main, on_legacy=on_legacy, on_send=self._open_summary)
+        self.bottom = BottomBar(main, on_send=self._open_summary)
         self.bottom.pack(side="bottom", fill="x")
         self.empty = EmptyState(main, on_pick=self._pick_folder)
         # Step 3, in place of the review while a send is on screen
@@ -1330,7 +1330,7 @@ class ConferenceView(ctk.CTkFrame):
             self.banner.hide()  # saved now: the warning would no longer be true
 
     def destroy(self) -> None:
-        """Voltar, Sair or the old flow: the workers stop and what was reviewed is saved."""
+        """Voltar, Sair or closing the window: the workers stop and what was reviewed is saved."""
         self._close_compare(back=False)
         self._close_summary(back=False)
         self._close_stop(focus=False)
