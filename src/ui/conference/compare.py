@@ -1,6 +1,7 @@
 """The "Comparar as duas" dialog (R19, R23): two photos with the same invoice number, one row each, over the
 screen darkened as in the design."""
 
+from functools import partial
 from typing import Callable
 
 import customtkinter as ctk
@@ -115,9 +116,9 @@ class CompareDialog(Modal):
                 border_color=theme.SELECTED_BORDER if is_best else theme.BORDER,
             )
             card.grid(row=index, column=0, sticky="nsew", pady=(14, 0))
+            dropped = next(n for n in names if n != photo.name)
             self._build_card(card, role, photo, status, other, is_best,
-                             on_keep=lambda kept=photo.name: on_keep(kept, next(n for n in names if n != kept)),
-                             on_wrong=lambda name=photo.name: on_wrong(name))
+                             on_keep=partial(on_keep, photo.name, dropped), on_wrong=partial(on_wrong, photo.name))
 
     def _build_header(self, parent, nfe: int) -> None:
         row = ctk.CTkFrame(parent, fg_color=theme.TRANSPARENT)

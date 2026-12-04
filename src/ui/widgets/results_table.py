@@ -1,5 +1,6 @@
 import tkinter.font
 from tkinter import ttk
+from typing import Literal
 
 import customtkinter as ctk
 
@@ -11,8 +12,10 @@ STYLE = "Canhotos.Treeview"
 _DASH = "—"
 _HEADING_PAD_Y = 10
 
-# (id, heading, width, anchor, stretch)
-_COLUMNS = [
+# (id, heading, width, anchor, stretch) of a Treeview column, shared by the tables of the app
+Column = tuple[str, str, int, Literal["w", "center", "e"], bool]
+
+_COLUMNS: list[Column] = [
     ("n",        "Nº",        56,  "center", False),
     ("nfe",      "NF-E",      104, "w",      False),
     ("cte",      "CT-E",      124, "w",      False),

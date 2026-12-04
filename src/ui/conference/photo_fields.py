@@ -54,6 +54,7 @@ class _Input(ctk.CTkFrame):
         self._leave_job: str | None = None
         self._gone = False  # set on destroy
         self._drawn = ""  # the text last drawn from the photo: only a different one is applied
+        self.on_unchanged: Callable[[], None] = lambda: None  # set by the fields: clears the message of this field
         self.entry.bind("<KeyPress>", self._on_key)
         self.entry.bind("<KeyRelease>", lambda _event: self._apply_mask())
         # Enter is handled by the screen (R16): it applies what is typed and confirms, once
@@ -129,9 +130,6 @@ class _Input(ctk.CTkFrame):
             return True
         return self._on_commit(text)
 
-    def on_unchanged(self) -> None:
-        """Set by the fields: clears the message of this field."""
-
     def set_value(self, text: str, locked: bool) -> None:
         self.entry.configure(state="normal")  # a readonly CTkEntry keeps its placeholder over the new text
         if self.entry.get() != text:  # the same text is left alone, or the cursor in it jumps to the end
@@ -202,7 +200,7 @@ class PhotoFields(ctk.CTkFrame):
         field holding typed text, or a refused value with its message, keeps it: applying one field must not wipe
         the other. A redraw of the list (`values` False) never touches them."""
         if values:
-            texts = {"nfe": fields.nfe, "date": fields.date}
+            texts: dict[Field, str] = {"nfe": fields.nfe, "date": fields.date}
             for field, text in texts.items():
                 # A date the portal now has is locked whatever was typed in it (R14)
                 rewrite = field in force or field == self._committing or (field == "date" and fields.date_locked)
@@ -291,7 +289,8 @@ class PhotoFields(ctk.CTkFrame):
         typed = {field: self._input(field).pending() for field in only}
         refused = {}
         for field, text in typed.items():
-            if not self._input(field).commit(text):
+            # Nothing typed (None) is never refused
+            if not self._input(field).commit(text) and text is not None:
                 refused[field] = (text, self._errors.get(field, ""))
         # A value applied in the other field redraws both from the photo: put each refused text and its message
         # back, so neither is lost unseen.

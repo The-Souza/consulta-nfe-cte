@@ -4,6 +4,7 @@ delivery date on the left, the table of the selected date on the right and, at t
 It only draws a SendRun: the conference screen runs the worker and calls `refresh` after each result."""
 
 import tkinter
+from functools import partial
 from tkinter import ttk
 from typing import Callable
 
@@ -13,13 +14,13 @@ from conference.send_labels import back_text, fail_text, headline, subline, tota
 from conference.send_run import Phase, SendRun
 from ui import theme
 from ui.icons import get_icon
-from ui.widgets.results_table import STYLE, configure_style, scaled
+from ui.widgets.results_table import STYLE, Column, configure_style, scaled
 from ui.widgets.scrollbar import hide_frame_scrollbar_when_idle, hide_when_idle, use_theme_width
 from utils.status import Tone
 
 _CARDS_WIDTH = 280
 # (id, heading, width, anchor, stretch)
-_COLUMNS = [
+_COLUMNS: list[Column] = [
     ("n",      "Nº",        40,  "center", False),
     ("nfe",    "NF-E",      100, "w",      False),
     ("result", "RESULTADO", 150, "w",      False),
@@ -210,7 +211,7 @@ class SendView(ctk.CTkFrame):
             card.destroy()
         self._cards = []
         for index in range(run.dates):
-            card = _DateCard(self._card_list, on_pick=lambda index=index: self._pick(index))
+            card = _DateCard(self._card_list, on_pick=partial(self._pick, index))
             card.pack(fill="x", pady=(0, theme.SPACE_SM))
             self._cards.append(card)
         self._selected = 0
@@ -263,11 +264,16 @@ class SendView(ctk.CTkFrame):
         self._draw_footer(done, run, has_sent_folder, pending, remaining)
 
     def _draw_cards(self) -> None:
+        run = self._run
+        if run is None:
+            return
         for index, card in enumerate(self._cards):
-            card.show(self._run.card(index, self._phase), index == self._selected)
+            card.show(run.card(index, self._phase), index == self._selected)
 
     def _draw_table(self) -> None:
         run = self._run
+        if run is None:
+            return
         card = run.card(self._selected, self._phase)
         self._table_title.configure(text=f"Entrega de {card.day} · {card.detail.split(' · ')[0]}")
         top = self._tree.yview()[0]

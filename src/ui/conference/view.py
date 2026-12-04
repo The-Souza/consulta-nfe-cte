@@ -84,17 +84,17 @@ _CONTROL = 0x4
 _ALT = 0x20000
 
 
-def _prepared(root: Path) -> tuple[WorkFolder | None, str | None]:
-    """The work folder with its subfolders created, or None and what to tell the user."""
+def _prepared(root: Path) -> WorkFolder | str:
+    """The work folder with its subfolders created, or what to tell the user."""
     if not root.is_dir():
-        return None, f"A pasta {root} não foi encontrada. Selecione a pasta de novo."
+        return f"A pasta {root} não foi encontrada. Selecione a pasta de novo."
     work = WorkFolder(root)
     try:
         work.ensure()
     except OSError:
         logger.warning("Could not prepare the work folder %s", root, exc_info=True)
-        return None, f"Não foi possível usar a pasta {root}. Selecione outra pasta."
-    return work, None
+        return f"Não foi possível usar a pasta {root}. Selecione outra pasta."
+    return work
 
 
 _HEADER_HEIGHT = 32  # the steps' row: the height of its buttons
@@ -187,7 +187,7 @@ class ConferenceView(ctk.CTkFrame):
         self.panel.pack(side="left", fill="both", expand=True, padx=(theme.SPACE_LG, 0))
         self.chips = FilterChips(
             self.card, on_pick=self._on_chip, chips=[(chip.name, chip.label) for chip in Chip],
-            dots={chip.name: chip_tone(chip) for chip in Chip if chip_tone(chip)}, title=None, wrap=True,
+            dots={chip.name: tone for chip in Chip if (tone := chip_tone(chip)) is not None}, title=None, wrap=True,
         )
         self.chips.pack(fill="x", padx=theme.SPACE_MD, pady=(theme.SPACE_MD, 10))
         # Packed above the list only while photos are selected
@@ -241,9 +241,9 @@ class ConferenceView(ctk.CTkFrame):
         if root is None:
             self._show_empty(None)
             return
-        work, problem = _prepared(root)
-        if work is None:
-            self._show_empty(problem)
+        work = _prepared(root)
+        if isinstance(work, str):
+            self._show_empty(work)
             return
         self._show_folder(work)
 
@@ -262,13 +262,13 @@ class ConferenceView(ctk.CTkFrame):
         if not picked:
             return
         root = Path(picked)
-        work, problem = _prepared(root)
-        if work is None:
+        work = _prepared(root)
+        if isinstance(work, str):
             # A folder that does not work is never saved, and the one already open stays on screen.
             if self._work is None:
-                self._show_empty(problem)
+                self._show_empty(work)
             else:
-                self.banner.show(Tone.WARNING, problem)
+                self.banner.show(Tone.WARNING, work)
             return
         self._save()  # what was reviewed in the previous folder
         if self._dirty:
@@ -334,6 +334,7 @@ class ConferenceView(ctk.CTkFrame):
             self._portal.start()
 
     def _read_sent_index(self) -> None:
+        assert self._work is not None  # read only with a folder open
         try:
             self._sent_index = self._work.sent_index()
         except OSError:
@@ -342,6 +343,7 @@ class ConferenceView(ctk.CTkFrame):
             self._sent_index = {}
 
     def _folder_label(self, detail: str) -> str:
+        assert self._work is not None  # shown only with a folder open
         return f" {self._work.root.name}  ·  {detail}"
 
     # ------------------------------------------------------------------
@@ -350,6 +352,7 @@ class ConferenceView(ctk.CTkFrame):
 
     def _read_folder(self, saved: dict[str, Photo]) -> None:
         """Reads the folder again: saved photos that did not change are kept, the rest is read (R2, R3)."""
+        assert self._work is not None  # called by _show_folder, which sets it
         files = self._work.inputs()
         self._load_snapshot = snapshot(files)
         self._read_sent_index()
@@ -562,11 +565,13 @@ class ConferenceView(ctk.CTkFrame):
         """The open photo was read again in the background (its file changed). Nothing typed is applied, since
         the user did not choose to leave it and may be halfway through a number: what they typed stays in the
         field, and a field they did not touch shows the new reading."""
+        assert self._current is not None  # called only for the open photo
         self._show_header()
         self._show_fields(values=True)  # each field with nothing typed shows the new reading; the others keep it
         self._load_images(self._current)
 
     def _load_images(self, name: str) -> None:
+        assert self._images is not None  # a photo opens only with a folder, which starts the worker
         shown = [photo.name for photo, _ in self._batch.rows(self._chip)]
         kept = self._images.cached(name)
         if kept is None:
@@ -575,6 +580,7 @@ class ConferenceView(ctk.CTkFrame):
         self._prepare_compare()  # focus() cleared the queue, with the dialog's photos
 
     def _item(self, name: str) -> tuple[str, Path, tuple[int, int] | None]:
+        assert self._work is not None  # images are asked only with a folder open
         return name, self._work.inputs_dir / name, self._batch.photo(name).date_box
 
     def _fit_list(self, width: int) -> None:
@@ -586,6 +592,7 @@ class ConferenceView(ctk.CTkFrame):
             self.card.configure(width=wanted)
 
     def _show_header(self) -> None:
+        assert self._current is not None  # drawn only with a photo open
         photo = self._batch.photo(self._current)
         # As the Nº of the list: the place in the filtered rows, blank when the photo left the filter
         shown = [p.name for p, _ in self._batch.rows(self._chip)]
@@ -595,7 +602,8 @@ class ConferenceView(ctk.CTkFrame):
         )
         # A duplicate is resolved first (R19); then the portal's red notice, then an invoice already filed (R2)
         other = self._batch.duplicate_of(photo.name)
-        duplicate = duplicate_notice(photo.nfe, other) if other is not None else None
+        # A duplicate always has the number it shares with the other photo
+        duplicate = duplicate_notice(photo.nfe, other) if other is not None and photo.nfe is not None else None
         self.panel.show_duplicate(duplicate)
         self.panel.show_notice(None if duplicate else panel_notice(
             sent_notice(photo.nfe, self._sent_index, date.today()),
@@ -610,6 +618,7 @@ class ConferenceView(ctk.CTkFrame):
     def _show_fields(self, values: bool, force: tuple[Field, ...] = ()) -> None:
         """The fields of the open photo. `values` rewrites the entries that hold nothing typed (and the field just
         applied); `force` rewrites those fields whatever they hold."""
+        assert self._current is not None  # drawn only with a photo open
         photo = self._batch.photo(self._current)
         status = self._batch.status(photo.name)
         self.panel.fields.show(fields_of(photo, status, self._batch.batch_dates()), values, force)
@@ -837,6 +846,7 @@ class ConferenceView(ctk.CTkFrame):
 
     def _move_to_discarded(self, name: str) -> bool:
         """Moves the file to descartadas/ (R18). False, with the notice, when it stayed in the folder."""
+        assert self._work is not None  # the callers check it
         try:
             self._work.discard(name)
         except FileNotFoundError:
@@ -871,9 +881,9 @@ class ConferenceView(ctk.CTkFrame):
         if not self.panel.fields.commit_pending():
             return
         other = self._batch.duplicate_of(name)
-        if other is None:
-            return
         photo = self._batch.photo(name)
+        if other is None or photo.nfe is None:  # a duplicate always has the number it shares
+            return
         photos = [("Esta foto", photo, self._batch.status(name)),
                   ("Outra foto", self._batch.photo(other), self._batch.status(other))]
         self._compare = CompareDialog(
@@ -1022,6 +1032,7 @@ class ConferenceView(ctk.CTkFrame):
         self._start_sender(items)
 
     def _start_sender(self, items) -> None:
+        assert self._work is not None  # a send starts only with a folder open
         self._phase = Phase.RUNNING
         self._sender = SendWorker(
             self._session, self._work, items, relogin=self._relogin, after_fn=self.after,
@@ -1032,6 +1043,7 @@ class ConferenceView(ctk.CTkFrame):
         self._refresh_send()
 
     def _refresh_send(self) -> None:
+        assert self._work is not None  # the send step shows only with a folder open
         visible = self._batch.visible()
         # The disk is checked only when the footer with "Abrir pasta enviados" shows, not after every result
         done = self._phase in (Phase.DONE, Phase.STOPPED)
@@ -1067,6 +1079,7 @@ class ConferenceView(ctk.CTkFrame):
 
     def _end_send(self) -> None:
         """What was left in the queue never reached the portal: it shows as a failure to try again."""
+        assert self._run is not None  # a send in progress has its run
         self._sender = None
         left = self._run.interrupt()
         self._phase = Phase.STOPPED if left else Phase.DONE
@@ -1155,7 +1168,8 @@ class ConferenceView(ctk.CTkFrame):
             action()
             return
         self._exit = action
-        self._stop_dialog.stopping()
+        if self._stop_dialog is not None:  # always open here: this is its "Parar e sair"
+            self._stop_dialog.stopping()
         self._sender.stop()
 
     def _leave_if_stopped(self) -> None:
@@ -1243,7 +1257,7 @@ class ConferenceView(ctk.CTkFrame):
         elif isinstance(action, Confirm):
             self._enter_held = True
             self._confirm_current()
-        elif isinstance(action, Undo):
+        elif isinstance(action, Undo) and field is not None:  # Esc undoes only in a field
             self.panel.fields.restore(field)
             self.focus_set()  # out of the field: the shortcuts work again without the mouse
         return "break" if action is not None else None
@@ -1260,7 +1274,7 @@ class ConferenceView(ctk.CTkFrame):
     def _check_first(self, name: str) -> None:
         """The photo on screen goes first, also to ask again an "indisponível" (R14)."""
         photo = self._batch.photo(name)
-        if self._portal is not None and to_check([photo], retry=True):
+        if self._portal is not None and photo.nfe is not None and to_check([photo], retry=True):
             self._portal.prioritize(photo.nfe)
 
     def _on_answer(self, nfe: int, info) -> None:

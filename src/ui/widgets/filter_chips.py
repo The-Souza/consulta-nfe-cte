@@ -42,6 +42,9 @@ def _dot(color: str) -> ctk.CTkImage:
     return ctk.CTkImage(light_image=image, dark_image=image, size=(_DOT_SIZE, _DOT_SIZE))
 
 
+_SEARCH_CHIPS = tuple((key, label) for key, label, _ in CHIPS)
+
+
 class FilterChips(ctk.CTkFrame):
     """'Filtrar:' followed by one pill per filter with its count. A chip with 0 is dimmed and can't be
     picked; the active one is inverted. set_active(None) leaves none pressed (e.g. a CT-e filter).
@@ -50,7 +53,7 @@ class FilterChips(ctk.CTkFrame):
     do not fit go to a second line, as in the design of the review list (narrower than the search one)."""
 
     def __init__(self, parent, on_pick: Callable[[str], None],
-                 chips: Sequence[tuple[str, str]] = tuple((key, label) for key, label, _ in CHIPS),
+                 chips: Sequence[tuple[str, str]] = _SEARCH_CHIPS,
                  dots: dict[str, Tone] = _DOT_TONES, title: str | None = "Filtrar:", wrap: bool = False):
         super().__init__(parent, fg_color=theme.TRANSPARENT, height=30)
         self._on_pick = on_pick
