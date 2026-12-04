@@ -4,7 +4,17 @@ Todas as mudanças relevantes do projeto ficam registradas aqui.
 
 O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/). As versões anteriores à 2.0.0 estão descritas nas [releases do GitHub](https://github.com/The-Souza/consulta-nfe-cte/releases).
 
-## [2.0.0-alpha.7] — em andamento
+## [2.0.0-alpha.7] — 2026-12-04
+
+### Adicionado
+- Upload: o envio dos canhotos sai da conferência. "Enviar N canhotos" abre um resumo com uma linha por data de entrega, quantas fotos ficam pendentes na conferência e quantas já aparecem como enviadas. Enter não envia: o envio pede um clique.
+- Upload: a tela do envio mostra o andamento por data de entrega, com uma tabela de cada NF-e e o resultado (Enviado, Já aprovada, Status desconhecido, Não encontrada, Recusada, Falha de conexão). O envio pode ser pausado e continuado, e no fim "Tentar de novo" reenvia só as recusadas e as falhas de conexão.
+- Upload: só os canhotos `PENDENTE` no portal recebem a imagem, já na posição certa e reduzida. As enviadas e as já aprovadas saem da pasta logo depois da resposta do portal: a imagem vai para `enviados/` ou `ja-aprovadas/`, na pasta da data de entrega, e a foto original para `originais/`. As outras continuam na conferência, com o motivo.
+- Upload: sair da tela ou fechar o app durante o envio pergunta antes. "Parar e sair" espera a NF-e em andamento terminar, e as que não foram enviadas continuam na pasta.
+- Upload: o painel da foto avisa "Já enviada em 14/11." quando a NF-e já está em `enviados/` ou `ja-aprovadas/`. O aviso não impede o envio: o portal decide.
+
+### Removido
+- Upload: o fluxo antigo (Renomear → Enviar) e o link "Usar o fluxo antigo". A conferência é o único caminho do upload.
 
 ### Corrigido
 - Upload: em janelas estreitas (a partir de 1000 px de largura), a conferência dá mais espaço ao painel da foto. A lista e o recorte da data ficam um pouco mais estreitos, e os campos NF-e e Data de entrega não são mais cortados. Em telas baixas, como a de um notebook 1366×768 com zoom de 125%, o modal "Comparar as duas" cabe inteiro na janela, com os botões lado a lado.
