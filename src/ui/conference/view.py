@@ -1043,12 +1043,12 @@ class ConferenceView(ctk.CTkFrame):
         self._refresh_send()
 
     def _refresh_send(self) -> None:
-        assert self._work is not None  # the send step shows only with a folder open
         visible = self._batch.visible()
         # The disk is checked only when the footer with "Abrir pasta enviados" shows, not after every result
         done = self._phase in (Phase.DONE, Phase.STOPPED)
+        has_sent_folder = done and self._work is not None and self._work.sent_dir.is_dir()
         self.send_view.refresh(
-            self._phase, remaining=len(visible), has_sent_folder=done and self._work.sent_dir.is_dir(),
+            self._phase, remaining=len(visible), has_sent_folder=has_sent_folder,
             pending=self._batch.summary().pending,
         )
 
