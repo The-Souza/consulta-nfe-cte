@@ -30,6 +30,7 @@ from conference.lookup import apply_answer, system_notice, to_check
 from conference.nfe import NfeError, parse_nfe
 from conference.photo import LastSend, Photo
 from conference.send import Result, already_sent, groups, send_items
+from conference.send_labels import panel_notice, sent_notice
 from conference.send_run import Phase, SendRun
 from ui import theme
 from ui.conference.batch_bar import BatchBar
@@ -149,6 +150,7 @@ class ConferenceView(ctk.CTkFrame):
         self._sender: SendWorker | None = None  # while it runs
         self._phase = Phase.RUNNING
         self._summary_groups: list = []  # the groups the open summary shows
+        self._sent_index: dict[int, date] = {}  # invoices already filed (R2): read with the folder, on the summary and after a send
         self._session_lost = False  # by the send: the dead session is not used again until a new login
         self._stop_dialog: StopSend | None = None  # "Parar o envio e sair?", while open (D5)
         self._exit: Callable[[], None] | None = None  # where "Parar e sair" goes once the invoice under way ends
@@ -331,6 +333,14 @@ class ConferenceView(ctk.CTkFrame):
             )
             self._portal.start()
 
+    def _read_sent_index(self) -> None:
+        try:
+            self._sent_index = self._work.sent_index()
+        except OSError:
+            # Only the notice is lost: a folder that cannot be read must not keep the review or the send from opening
+            logger.warning("Could not list the sent folders of %s", self._work.root, exc_info=True)
+            self._sent_index = {}
+
     def _folder_label(self, detail: str) -> str:
         return f" {self._work.root.name}  ·  {detail}"
 
@@ -342,6 +352,7 @@ class ConferenceView(ctk.CTkFrame):
         """Reads the folder again: saved photos that did not change are kept, the rest is read (R2, R3)."""
         files = self._work.inputs()
         self._load_snapshot = snapshot(files)
+        self._read_sent_index()
         self._load(files, saved, replace=True)
 
     def _on_focus_out(self, _event=None) -> None:
@@ -582,11 +593,14 @@ class ConferenceView(ctk.CTkFrame):
         self.panel.show_photo(
             panel_title(photo), self._batch.status(photo.name), photo.name, position_label(at, len(shown)),
         )
-        # A duplicate is resolved first (R19): its notice takes the place of the portal's
+        # A duplicate is resolved first (R19); then the portal's red notice, then an invoice already filed (R2)
         other = self._batch.duplicate_of(photo.name)
         duplicate = duplicate_notice(photo.nfe, other) if other is not None else None
         self.panel.show_duplicate(duplicate)
-        self.panel.show_notice(None if duplicate else system_notice(photo, checking=self._portal is not None))
+        self.panel.show_notice(None if duplicate else panel_notice(
+            sent_notice(photo.nfe, self._sent_index, date.today()),
+            system_notice(photo, checking=self._portal is not None),
+        ))
         self._show_fields(values=False)
 
     # ------------------------------------------------------------------
@@ -951,15 +965,14 @@ class ConferenceView(ctk.CTkFrame):
         if not found:
             self._render()  # the value just applied left nothing ready: the button follows
             return
-        try:
-            index = self._work.sent_index()
-        except OSError:
-            # Only a note in the summary: a folder that cannot be read must not keep the send from opening
-            logger.warning("Could not list the sent folders of %s", self._work.root, exc_info=True)
-            index = {}
         self._summary_groups = found
+        # Read again: enviados/ may have changed in the Explorer meanwhile. The panel takes the new index too;
+        # the summary counts only the ready photos among those it flags, since only they go
+        self._read_sent_index()
+        if self._current is not None:
+            self._show_header()  # the open photo's "Já enviada" follows the index the summary counts with
         self._summary = SendSummary(
-            self, found, pending, already_sent(self._batch, index),
+            self, found, pending, already_sent(self._batch, self._sent_index),
             on_send=self._send_from_summary, on_close=self._close_summary,
         )
 
@@ -1060,6 +1073,7 @@ class ConferenceView(ctk.CTkFrame):
         for result in left:
             self._apply_result(result)
         self._save()
+        self._read_sent_index()  # what this send filed shows as "Já enviada" back in the review
 
     def _on_send_paused(self) -> None:
         if self._destroyed or self._sender is None:

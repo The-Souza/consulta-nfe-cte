@@ -9,12 +9,15 @@ from conference.send_labels import (
     group_line,
     back_text,
     headline,
+    panel_notice,
     pending_note,
+    sent_notice,
     subline,
     summary_title,
     totals_text,
 )
 from conference.send_run import Phase
+from utils.status import Tone
 
 D14 = date(2026, 11, 14)
 
@@ -97,3 +100,36 @@ def test_what_was_not_sent(nfes, text):
 ])
 def test_invoices_already_filed_are_told_not_held_back(count, note):
     assert already_sent_note(count) == note
+
+
+@pytest.mark.parametrize("nfe, index, notice", [
+    (None, {123: D14}, None),
+    (456, {123: D14}, None),
+    (123, {}, None),
+    (123, {123: D14}, ("Já enviada em 14/11.", Tone.WARNING)),
+    # A folder of another year: the day alone would read as this year's
+    (123, {123: date(2025, 12, 20)}, ("Já enviada em 20/12/2025.", Tone.WARNING)),
+])
+def test_panel_tells_an_invoice_already_filed(nfe, index, notice):
+    assert sent_notice(nfe, index, today=date(2026, 12, 4)) == notice
+
+
+SENT = ("Já enviada em 14/11.", Tone.WARNING)
+REFUSED = ("Já aprovada no sistema, não aceita imagem.", Tone.ERROR)
+CHECKING = ("Consultando o sistema…", Tone.NEUTRAL)
+UNAVAILABLE = ("Sistema indisponível agora. A data pode ser digitada.", Tone.CONNECTION)
+
+
+@pytest.mark.parametrize("sent, portal, shown", [
+    (None, None, None),
+    (None, CHECKING, CHECKING),
+    (SENT, None, SENT),
+    # Already filed takes the place of the portal's other notices (R2)
+    (SENT, CHECKING, SENT),
+    (SENT, UNAVAILABLE, SENT),
+    # The portal saying the photo will not go is never covered
+    (SENT, REFUSED, REFUSED),
+    (None, REFUSED, REFUSED),
+])
+def test_panel_shows_one_notice(sent, portal, shown):
+    assert panel_notice(sent, portal) == shown

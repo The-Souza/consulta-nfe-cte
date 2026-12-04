@@ -1,8 +1,11 @@
 """Texts of the send step (Etapa 7) that depend on the photos and the results (the UI only draws them)."""
 
-from conference.dates import full
+from datetime import date
+
+from conference.dates import full, short
 from conference.send import Group
 from conference.send_run import Phase
+from utils.status import Tone
 
 _MAX_FAILED = 5  # invoices named in the end text; the rest are counted
 
@@ -80,3 +83,19 @@ def already_sent_note(count: int) -> str | None:
     if count == 1:
         return "1 já aparece como enviada · o portal decide"
     return f"{count} já aparecem como enviadas · o portal decide"
+
+
+def sent_notice(nfe: int | None, index: dict[int, date], today: date) -> tuple[str, Tone] | None:
+    """R2 in the panel: the invoice is already in enviados/ or ja-aprovadas/. A warning only: the portal decides."""
+    day = index.get(nfe) if nfe is not None else None
+    if day is None:
+        return None
+    return f"Já enviada em {short(day) if day.year == today.year else full(day)}.", Tone.WARNING
+
+
+def panel_notice(sent: tuple[str, Tone] | None, portal: tuple[str, Tone] | None) -> tuple[str, Tone] | None:
+    """The one line under the photo title: an invoice already filed takes the place of the portal's notice, except
+    the red one, which says the photo will not go."""
+    if portal is not None and portal[1] is Tone.ERROR:
+        return portal
+    return sent or portal
