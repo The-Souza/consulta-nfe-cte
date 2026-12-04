@@ -29,7 +29,7 @@ class SendWorker:
         session,
         work: WorkFolder,
         items: list[Item],
-        relogin: Callable[[], object],
+        relogin: Callable[[], object] | None,
         after_fn: Callable,
         on_result: Callable[[Result], None],
         on_done: Callable[[], None],

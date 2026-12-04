@@ -119,12 +119,15 @@ def login(session: requests.Session, email: str, password: str) -> str:
     return data.get("usuario", {}).get("nome", "")
 
 
-def call_with_relogin(fn: Callable[[], T], relogin: Callable[[], object]) -> T:
-    """Run fn(); when the session expired, log in again once and repeat it."""
+def call_with_relogin(fn: Callable[[], T], relogin: Callable[[], object] | None) -> T:
+    """Run fn(); when the session expired, log in again once and repeat it. Without `relogin`, an expired session
+    is lost."""
     try:
         return fn()
     except SessionExpired:
         pass
+    if relogin is None:
+        raise SessionLost("no way to log in again")
     try:
         relogin()
     except Exception as e:

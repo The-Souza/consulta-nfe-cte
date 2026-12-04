@@ -39,7 +39,7 @@ class SearchWorker:
         stop_event: threading.Event,
         after_fn: Callable,
         callbacks: SearchCallbacks,
-        relogin: Callable[[], object],
+        relogin: Callable[[], object] | None,
         get_invoice: Callable = api.get_invoice,
         warm_up: Callable = api.warm_up,
         wait: Callable[[float], None] | None = None,
