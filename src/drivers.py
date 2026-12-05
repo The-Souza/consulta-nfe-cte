@@ -183,10 +183,21 @@ def _read_range(http: requests.Session, first: int, last: int) -> list[dict]:
 
 
 def _read_batches(http: requests.Session, column: str, values: list[int], size: int = BATCH_SIZE) -> list[dict]:
+    """Every row of each batch: PostgREST cuts a response at PAGE_SIZE rows without saying so, so a full page
+    asks for the next one (in a stable order)."""
     rows: list[dict] = []
     for start in range(0, len(values), size):
         batch = ",".join(map(str, values[start:start + size]))
-        rows.extend(_get(http, [("select", _COLUMNS), (column, f"in.({batch})")]))
+        offset = 0
+        while True:
+            page = _get(http, [
+                ("select", _COLUMNS), (column, f"in.({batch})"), ("order", "id"), ("limit", PAGE_SIZE),
+                ("offset", offset),
+            ])
+            rows.extend(page)
+            if len(page) < PAGE_SIZE:
+                break
+            offset += PAGE_SIZE
     return rows
 
 

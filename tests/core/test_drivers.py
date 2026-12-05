@@ -389,6 +389,19 @@ def test_invoices_by_cte_reads_in_batches_of_50(configured):
 
 
 @responses.activate
+def test_invoices_by_cte_reads_every_page_of_a_batch(configured):
+    # PostgREST cuts a response at 1,000 rows without saying so: a batch with more is read a page at a time
+    _serve([_row(n, cte=25000 + n % 50) for n in range(1, 1501)])
+
+    lookup = get_invoices_by_cte(range(25000, 25050))
+
+    calls = _data_calls()
+    assert [c["offset"] for c in calls] == [["0"], ["1000"]]
+    assert all(c["order"] == ["id"] and c["limit"] == ["1000"] for c in calls)
+    assert sum(len(invoices) for invoices in lookup.invoices.values()) == 1500
+
+
+@responses.activate
 def test_invoices_by_cte_reads_when_the_sheet_was_updated(configured):
     _serve([_row(10, cte=25000)])
 
