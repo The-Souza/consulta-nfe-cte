@@ -6,7 +6,6 @@ import customtkinter as ctk
 from PIL import Image, ImageDraw
 
 from ui import theme
-from ui.widgets.flow import flow
 from utils.search_results import CHIPS
 from utils.status import Tone
 
@@ -49,16 +48,13 @@ class FilterChips(ctk.CTkFrame):
     """'Filtrar:' followed by one pill per filter with its count. A chip with 0 is dimmed and can't be
     picked; the active one is inverted. set_active(None) leaves none pressed (e.g. a CT-e filter).
 
-    The first chip is the "all" one, never dimmed. The defaults are the search chips. With `wrap`, chips that
-    do not fit go to a second line, as in the design of the review list (narrower than the search one)."""
+    The first chip is the "all" one, never dimmed. The defaults are the search chips."""
 
     def __init__(self, parent, on_pick: Callable[[str], None],
                  chips: Sequence[tuple[str, str]] = _SEARCH_CHIPS,
-                 dots: dict[str, Tone] = _DOT_TONES, title: str | None = "Filtrar:", wrap: bool = False):
+                 dots: dict[str, Tone] = _DOT_TONES, title: str | None = "Filtrar:"):
         super().__init__(parent, fg_color=theme.TRANSPARENT, height=30)
         self._on_pick = on_pick
-        self._wrap = wrap
-        self._flow_job: str | None = None
         self._labels = dict(chips)
         self._all = chips[0][0]
         self._counts = {key: 0 for key in self._labels}
@@ -79,27 +75,9 @@ class FilterChips(ctk.CTkFrame):
                 image=_dot(theme.STATUS[tone.value][0]) if tone else None,
                 command=lambda k=key: self._pick(k),
             )
-            if not wrap:
-                button.pack(side="left", padx=(0, theme.SPACE_SM))
+            button.pack(side="left", padx=(0, theme.SPACE_SM))
             self._buttons[key] = button
-        if wrap:
-            self.bind("<Configure>", lambda _event: self._schedule_flow())
         self._render()
-
-    def _schedule_flow(self) -> None:
-        if self._flow_job is None:
-            self._flow_job = self.after_idle(self._flow)
-
-    def _flow(self) -> None:
-        """Lays the chips out in lines that fit the width (wrap mode)."""
-        self._flow_job = None
-        flow(self, self._buttons.values(), theme.SPACE_SM)
-
-    def destroy(self) -> None:
-        if self._flow_job is not None:
-            self.after_cancel(self._flow_job)
-            self._flow_job = None
-        super().destroy()
 
     def set_counts(self, counts: dict[str, int]) -> None:
         self._counts = counts
@@ -144,8 +122,6 @@ class FilterChips(ctk.CTkFrame):
                 else:
                     button.configure(text=text)  # text only: CTkButton doesn't redraw for it
             self._shown[key] = (text, state)
-        if self._wrap:  # a count with more digits can push a chip to the next line
-            self._schedule_flow()
 
     @staticmethod
     def _width_on_screen(button: ctk.CTkButton) -> int:
