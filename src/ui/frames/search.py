@@ -436,6 +436,7 @@ class SearchFrame(ctk.CTkFrame):
         self._elapsed_before = self._elapsed if retry else 0.0  # a retry adds to the search time
         if not retry:
             self._ctes = ctes
+            self._elapsed = 0.0  # a search by CT-e may end without a row: no time of the previous search
         self._searching = True
         self._stop_event.clear()
         set_message(self.lbl_progress, "Lendo a planilha de entregas…" if ctes else "")
@@ -621,8 +622,8 @@ class SearchFrame(ctk.CTkFrame):
             text = text[:_HISTORY_QUERY_CHARS - 1] + "…"
         if self._ctes is not None:
             text = f"CT-e {text}"
-        count = len(self._results)
-        label = f"{hour}  ·  {text}  ({count} {'item' if count == 1 else 'itens'})"
+        count = self._invoice_count()  # as the status: the rows of CT-es without invoices are no NF-e
+        label = f"{hour}  ·  {text}  ({count} {'NF-e' if count == 1 else 'NF-es'})"
         failures = len(self._failures())
         return f"{label}  ·  {failures} com falha" if failures else label
 
