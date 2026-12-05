@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from utils.nfe_query import MAX_INVOICES, parse_query
+from utils.nfe_query import MAX_CTES, MAX_INVOICES, parse_query
 
 INVALID = "Formato não reconhecido"
 
@@ -155,11 +155,19 @@ def test_cte_numbers_are_parsed_as_invoices_are():
     assert parse_query("181240, 181234-181236, 181235", noun="CT-e").invoices == [181240, 181234, 181235, 181236]
 
 
-def test_above_maximum_is_refused_for_cte():
-    parsed = parse_query(f"1-{MAX_INVOICES + 1}", noun="CT-e")
+def test_cte_maximum_is_accepted():
+    parsed = parse_query(f"1-{MAX_CTES}", noun="CT-e")
+
+    assert parsed.valid
+    assert len(parsed.invoices) == MAX_CTES
+
+
+def test_above_cte_maximum_is_refused():
+    # A CT-e groups about 12 invoices: 50 CT-es already query some 600 of them in the portal
+    parsed = parse_query(f"1-{MAX_CTES + 1}", noun="CT-e")
 
     assert not parsed.valid
-    assert parsed.label == "Máximo de 200 CT-es por consulta"
+    assert parsed.label == "Máximo de 50 CT-es por consulta"
 
 
 def test_invalid_format_is_the_same_for_cte():

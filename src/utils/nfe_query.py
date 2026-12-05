@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 MAX_INVOICES = 200  # a real query stays around 60 NF-es; more is almost always a typo
+MAX_CTES = 50  # a CT-e groups about 12 invoices, all queried in the portal; a real list has 15 to 20
 
 _SEPARATORS = re.compile(r"[\s,;]+")
 _SPACED_HYPHEN = re.compile(r"\s*-\s*")
@@ -36,14 +37,15 @@ def parse_query(text: str, noun: str = "NF-e") -> ParsedQuery:
             return ParsedQuery(label="Formato não reconhecido")
         spans.append((int(match[1]), int(match[2])))
 
-    too_many = ParsedQuery(label=f"Máximo de {MAX_INVOICES} {noun}s por consulta")
+    limit = MAX_CTES if noun == "CT-e" else MAX_INVOICES
+    too_many = ParsedQuery(label=f"Máximo de {limit} {noun}s por consulta")
     unique: dict[int, None] = {}
     for start, end in spans:
         # Each span is checked before it is expanded, so a typo like 1-999999999 never builds a huge list.
-        if end - start + 1 > MAX_INVOICES:
+        if end - start + 1 > limit:
             return too_many
         unique.update(dict.fromkeys(range(start, end + 1)))
-        if len(unique) > MAX_INVOICES:
+        if len(unique) > limit:
             return too_many
 
     invoices = list(unique)
