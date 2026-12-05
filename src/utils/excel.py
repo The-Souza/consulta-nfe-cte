@@ -42,9 +42,9 @@ def cte_summary(results: list[dict]) -> list[dict]:
 
 
 def export_excel(results: list[dict]) -> str:
-    start    = results[0]["NF-e"]
-    end      = results[-1]["NF-e"]
-    filename = f"consulta_nfe_{start}_{end}.xlsx"
+    # Named after the invoices: the row of a CT-e outside the sheet has none ("-")
+    invoices = [r["NF-e"] for r in results if isinstance(r["NF-e"], int)] or [r["NF-e"] for r in results]
+    filename = f"consulta_nfe_{invoices[0]}_{invoices[-1]}.xlsx"
     with pd.ExcelWriter(filename) as writer:
         pd.DataFrame(build_rows(results)).to_excel(writer, sheet_name="Consulta", index=False)
         pd.DataFrame(cte_summary(results), columns=_SUMMARY_COLUMNS).to_excel(
