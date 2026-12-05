@@ -183,14 +183,15 @@ class LoginFrame(ctk.CTkFrame):
 
     def _show_error(self, msg: str) -> None:
         # pack(), not pack_configure(): only the CTk pack() applies the Windows zoom to the padding, and the card
-        # would shrink when the error clears. On a widget already packed, it keeps its place.
+        # would shrink when the error clears. On a widget already packed, it keeps its place. Every option goes
+        # in each call: CTk keeps only the last call to apply it again when the zoom changes.
         self.lbl_error.configure(text=msg)
         if msg:
             self.lbl_error.pack(padx=_CARD_PAD, pady=(0, theme.SPACE_MD))
-            self.btn_login.pack(pady=(0, theme.SPACE_SM))
+            self.btn_login.pack(padx=_CARD_PAD, pady=(0, theme.SPACE_SM))
         else:
             self.lbl_error.pack_forget()
-            self.btn_login.pack(pady=(0, _CARD_PAD_Y))
+            self.btn_login.pack(padx=_CARD_PAD, pady=(0, _CARD_PAD_Y))
 
     def _set_error(self, msg: str) -> None:
         self._show_error(msg)
