@@ -14,7 +14,7 @@ T = TypeVar("T")
 
 TIMEOUT = (5, 15)
 BATCH_SIZE = 200
-CTE_BATCH_SIZE = 50  # a CT-e has up to ~12 invoices: 50 CT-es stay under PAGE_SIZE rows
+CTE_BATCH_SIZE = 50  # CT-es per request, to keep the in.(…) filter of the URL short; each batch is paged
 PAGE_SIZE = 1000  # PostgREST default max rows per response
 _COLUMNS = "nfe,cte,motorista,data_entrega"
 _FRACTION = re.compile(r"\.(\d+)")
@@ -145,7 +145,7 @@ def _read_safely(read: Callable[[requests.Session], T], session: requests.Sessio
     try:
         return read(http)
     except (requests.RequestException, ValueError, KeyError, TypeError):
-        logger.warning("Could not read drivers from Supabase", exc_info=True)
+        logger.warning("Could not read the deliveries from Supabase", exc_info=True)
         return None
     finally:
         if session is None:
