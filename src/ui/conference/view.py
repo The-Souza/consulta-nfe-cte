@@ -172,6 +172,13 @@ class ConferenceView(ctk.CTkFrame):
         # The list on the left, at a fixed width as in the design, and the open photo on the right. On a narrow
         # window the list gives up some width, or the panel's fields would be cut (#81)
         self.content = ctk.CTkFrame(main, fg_color=theme.TRANSPARENT)
+        # Above the list and the photo, in a row of their own as in the Consulta: inside the list card they took
+        # two lines of its height
+        self.chips = FilterChips(
+            self.content, on_pick=self._on_chip, chips=[(chip.name, chip.label) for chip in Chip],
+            dots={chip.name: tone for chip in Chip if (tone := chip_tone(chip)) is not None},
+        )
+        self.chips.pack(side="top", fill="x", pady=(0, theme.SPACE_MD))
         self.card = ctk.CTkFrame(
             self.content, width=_LIST_WIDTH, fg_color=theme.SURFACE, border_color=theme.BORDER, border_width=1,
             corner_radius=theme.RADIUS_CARD,
@@ -185,11 +192,6 @@ class ConferenceView(ctk.CTkFrame):
             on_confirm=self._confirm_current, on_discard=self._discard_current, on_compare=self._open_compare,
         )
         self.panel.pack(side="left", fill="both", expand=True, padx=(theme.SPACE_LG, 0))
-        self.chips = FilterChips(
-            self.card, on_pick=self._on_chip, chips=[(chip.name, chip.label) for chip in Chip],
-            dots={chip.name: tone for chip in Chip if (tone := chip_tone(chip)) is not None}, title=None, wrap=True,
-        )
-        self.chips.pack(fill="x", padx=theme.SPACE_MD, pady=(theme.SPACE_MD, 10))
         # Packed above the list only while photos are selected
         self.batch_bar = BatchBar(
             self.card, on_apply=self._apply_date, on_confirm=self._confirm_checked, on_clear=self._clear_checked,
@@ -197,7 +199,8 @@ class ConferenceView(ctk.CTkFrame):
         self.list = PhotoList(
             self.card, on_toggle=self._toggle, on_toggle_all=self._toggle_all, on_open=self._open_photo,
         )
-        self.list.pack(fill="both", expand=True, padx=1, pady=(0, theme.SPACE_SM))
+        # The top margin keeps the headings off the card's rounded border, now that the chips left the card
+        self.list.pack(fill="both", expand=True, padx=1, pady=theme.SPACE_SM)
         # Photos dropped in the folder through the Explorer show up when the window gets the focus back. Focus
         # moving between the fields inside the window does not count (#47).
         self._top = self.winfo_toplevel()
@@ -754,7 +757,7 @@ class ConferenceView(ctk.CTkFrame):
         hidden = len(self._checked - set(self._shown()))  # the actions apply to them too (#51)
         self.batch_bar.update_selection(len(self._checked), self._batch.batch_dates(), hidden)
         if not self.batch_bar.winfo_manager():
-            self.batch_bar.pack(fill="x", padx=theme.SPACE_MD, pady=(0, 10), before=self.list)
+            self.batch_bar.pack(fill="x", padx=theme.SPACE_MD, pady=(theme.SPACE_MD, 0), before=self.list)
 
     def _apply_date(self, value) -> None:
         """Skips the photos with a system date (R8): the portal's date always wins."""
