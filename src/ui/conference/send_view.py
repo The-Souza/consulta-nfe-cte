@@ -315,6 +315,8 @@ class SendView(ctk.CTkFrame):
         if text:
             self._failed_text.configure(text=text)
             self._failed.pack(side="left")
-            self._failed_text.pack_configure(padx=(12, 0) if run.can_retry else 12)
+            # pack(), not pack_configure(): only the CTk pack() applies the Windows zoom to the padding. Every
+            # option goes in the call: CTk keeps only the last call to apply it again when the zoom changes.
+            self._failed_text.pack(side="left", padx=(12, 0) if run.can_retry else 12, pady=8)
             if run.can_retry:
                 self._retry.pack(side="left", padx=(10, 5))
