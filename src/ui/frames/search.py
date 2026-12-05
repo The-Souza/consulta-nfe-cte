@@ -618,10 +618,10 @@ class SearchFrame(ctk.CTkFrame):
 
     def _history_label(self, hour: str, query: str) -> str:
         text = " ".join(query.split())  # a pasted Excel column becomes one line
+        if self._ctes is not None:
+            text = f"CT-e {text}"  # before the cut: the label keeps its width in either mode
         if len(text) > _HISTORY_QUERY_CHARS:
             text = text[:_HISTORY_QUERY_CHARS - 1] + "…"
-        if self._ctes is not None:
-            text = f"CT-e {text}"
         count = self._invoice_count()  # as the status: the rows of CT-es without invoices are no NF-e
         label = f"{hour}  ·  {text}  ({count} {'NF-e' if count == 1 else 'NF-es'})"
         failures = len(self._failures())

@@ -79,7 +79,7 @@ def test_export_writes_query_and_cte_summary_sheets(tmp_path, monkeypatch):
     assert sheets["Resumo CT-e"].values.tolist() == [["25540", "3"], ["5533", "1"]]
 
 
-def test_export_of_a_cte_query_keeps_every_row_and_is_named_after_the_invoices(tmp_path, monkeypatch):
+def test_export_keeps_the_rows_without_invoice_and_leaves_them_out_of_the_name(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     missing = {"NF-e": "-", "CT-e": "31337", "Imagem": "-", "Status": "CT-e não encontrado na planilha",
                "Motorista": "", "Entrega": None}
