@@ -22,8 +22,10 @@ from utils.search_results import (
     chip_counts,
     cte_counts,
     cte_multiplicity,
+    cte_unavailable_text,
     driver_filter_text,
     driver_groups,
+    row_key,
     status_text,
     visible_rows,
 )
@@ -34,6 +36,11 @@ _COUNTS_INTERVAL_MS = 250
 _EMPTY_FILTER = "Nenhuma NF-e neste filtro."
 _EXPORT = ("Exportar Excel", "Inclui a aba “Resumo CT-e”")
 _EXPORT_BY_DRIVER = ("Exportar por motorista", "Uma aba por motorista, com NF-e e data")
+# Search mode (R19) -> field label and placeholder
+_MODES = {
+    "NF-e": ("NF-es", "4516661 · 4516661-4516680 · 4516661, 4516670"),
+    "CT-e": ("CT-es", "25540 · 25540-25560 · 25540, 25541"),
+}
 
 
 def _primary_button(parent, text: str, icon: str, command: Callable, **options) -> ctk.CTkButton:
@@ -52,7 +59,9 @@ class SearchFrame(ctk.CTkFrame):
         self._relogin    = relogin
         self._on_logout  = on_logout
         self._on_back    = on_back
-        self._results: dict[int, dict] = {}  # NF-e -> row, in query order
+        self._results: dict[int | str, dict] = {}  # row_key -> row, in query order
+        self._mode = "NF-e"
+        self._ctes: list[int] | None = None  # CT-es of a search by CT-e on screen
         self._chip = "all"
         self._cte: str | None = None  # CT-e picked in the side panel; takes precedence over the chip
         self._driver: str | None = None  # driver picked in the side panel; narrows the chip, never with _cte
@@ -94,17 +103,34 @@ class SearchFrame(ctk.CTkFrame):
         row = ctk.CTkFrame(main, fg_color=theme.TRANSPARENT)
         row.pack(fill="x")
 
+        mode = ctk.CTkFrame(row, fg_color=theme.TRANSPARENT)
+        mode.pack(side="left", padx=(0, theme.SPACE_MD))
+        ctk.CTkLabel(
+            mode, text="Buscar por", text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM), height=18,
+            anchor="w",
+        ).pack(fill="x")
+        self.mode = ctk.CTkSegmentedButton(
+            mode, values=list(_MODES), command=self._on_mode, width=140, height=38, dynamic_resizing=False,
+            corner_radius=theme.RADIUS_INPUT, font=theme.font(theme.FONT_SIZE_INPUT), fg_color=theme.INPUT_BG,
+            selected_color=theme.PRIMARY, selected_hover_color=theme.PRIMARY_HOVER, unselected_color=theme.INPUT_BG,
+            unselected_hover_color=theme.SURFACE_2, text_color=theme.TEXT,
+        )
+        self.mode.pack(pady=(theme.SPACE_XS, 0))
+        self.mode.set(self._mode)
+
         field = ctk.CTkFrame(row, fg_color=theme.TRANSPARENT)
         field.pack(side="left", padx=(0, theme.SPACE_MD))
         labels = ctk.CTkFrame(field, fg_color=theme.TRANSPARENT)
         labels.pack(fill="x")
-        ctk.CTkLabel(
-            labels, text="NF-es", text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM), height=18,
-        ).pack(side="left")
+        self.lbl_field = ctk.CTkLabel(
+            labels, text=_MODES[self._mode][0], text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_SM),
+            height=18,
+        )
+        self.lbl_field.pack(side="left")
         self.lbl_parse = ctk.CTkLabel(labels, text="", font=theme.font(theme.FONT_SIZE_SM), height=18)
         self.lbl_parse.pack(side="right")
         self.entry_query = ctk.CTkEntry(
-            field, width=420, height=38, placeholder_text="4516661 · 4516661-4516680 · 4516661, 4516670",
+            field, width=290, height=38, placeholder_text=_MODES[self._mode][1],
             corner_radius=theme.RADIUS_INPUT, border_width=1,
             fg_color=theme.INPUT_BG, border_color=theme.BORDER_INPUT,
             text_color=theme.TEXT, placeholder_text_color=theme.TEXT_MUTED,
@@ -124,7 +150,8 @@ class SearchFrame(ctk.CTkFrame):
         self.btn_clear.pack(side="left", anchor="s")
 
         status = ctk.CTkFrame(row, fg_color=theme.TRANSPARENT, width=360)
-        status.pack(side="right", anchor="s", pady=(0, theme.SPACE_XS))
+        # The gap keeps the bar off Limpar when the window is narrow and the status is squeezed
+        status.pack(side="right", anchor="s", padx=(theme.SPACE_LG, 0), pady=(0, theme.SPACE_XS))
         self.lbl_progress = ctk.CTkLabel(
             status, text="", anchor="e", text_color=theme.TEXT_MUTED, font=theme.font(theme.FONT_SIZE_BODY),
         )
@@ -183,7 +210,11 @@ class SearchFrame(ctk.CTkFrame):
         return list(self._results.values())
 
     def _failures(self) -> list[int]:
-        return [n for n, r in self._results.items() if r["Status"] == CONNECTION_FAILED]
+        return [r["NF-e"] for r in self._results.values() if r["Status"] == CONNECTION_FAILED]
+
+    def _invoice_count(self) -> int:
+        """Without the rows of CT-es without invoices."""
+        return sum(isinstance(key, int) for key in self._results)
 
     def _render(self) -> None:
         """Redraw the table for the active filter (the Treeview handles hundreds of rows quickly)."""
@@ -311,6 +342,7 @@ class SearchFrame(ctk.CTkFrame):
 
     def _reset_view(self) -> None:
         self._results = {}
+        self._ctes = None
         self._multiplicity = {}
         self._drivers = None
         self._show_sheet_status()
@@ -335,13 +367,39 @@ class SearchFrame(ctk.CTkFrame):
         self._stop_event.set()
         self._on_logout()
 
+    def _apply_mode(self, mode: str) -> None:
+        self._mode = mode
+        self.mode.set(mode)
+        label, placeholder = _MODES[mode]
+        self.lbl_field.configure(text=label)
+        self.entry_query.configure(placeholder_text=placeholder)
+        focused = self.focus_get()
+        if focused is not None and str(focused).startswith(str(self.entry_query)):
+            # CTkEntry writes a new placeholder into an empty entry even while it has focus, and only takes it
+            # out on the next focus-in: take it out now, or it stays mixed with what is typed
+            self.entry_query._entry_focus_in()
+        self._last_query = None  # same text, other noun and limit: parse again
+        self._on_query_change()
+
+    def _on_mode(self, mode: str) -> None:
+        """Switching mode keeps the text (it may have been typed in the wrong mode) and clears the results."""
+        if mode == self._mode:
+            return
+        self._apply_mode(mode)
+        self._current_entry = None
+        self._reset_view()
+        set_message(self.lbl_progress, "")
+        self.progressbar.set(0)
+        self._enable_export(False)
+        self.entry_query.focus()
+
     def _on_query_change(self, _event=None) -> None:
         text = self.entry_query.get()
         # KeyRelease also fires for Enter, arrows and Shift: only parse again when the text really changed.
         if text == self._last_query:
             return
         self._last_query = text
-        parsed = parse_query(text)
+        parsed = parse_query(text, noun=self._mode)
         color = theme.STATUS[Tone.ERROR.value][0] if parsed.label and not parsed.valid else theme.TEXT_MUTED
         self.lbl_parse.configure(text=parsed.label, text_color=color)
 
@@ -349,14 +407,17 @@ class SearchFrame(ctk.CTkFrame):
         if self._searching:
             return
         query = self.entry_query.get().strip()
-        parsed = parse_query(query)
+        parsed = parse_query(query, noun=self._mode)
         self._on_query_change()
         if not parsed.valid:
             self.entry_query.focus()
             return
         self._current_entry = None
         self._reset_view()
-        self._run(parsed.invoices, query, retry=False)
+        if self._mode == "CT-e":
+            self._run([], query, retry=False, ctes=parsed.invoices)
+        else:
+            self._run(parsed.invoices, query, retry=False)
 
     def _retry_failures(self) -> None:
         if self._searching or self._current_entry is None:
@@ -369,12 +430,17 @@ class SearchFrame(ctk.CTkFrame):
             )
             self._run(failures, self._current_entry["query"], retry=True)
 
-    def _run(self, invoices: list[int], query: str, retry: bool) -> None:
+    def _run(self, invoices: list[int], query: str, retry: bool, ctes: list[int] | None = None) -> None:
+        """`ctes`: a search by CT-e, whose invoices the worker reads from the sheet. A retry queries the
+        failed invoices again, in either mode."""
         self._elapsed_before = self._elapsed if retry else 0.0  # a retry adds to the search time
+        if not retry:
+            self._ctes = ctes
         self._searching = True
         self._stop_event.clear()
-        set_message(self.lbl_progress, "")
+        set_message(self.lbl_progress, "Lendo a planilha de entregas…" if ctes else "")
         self.progressbar.set(0)
+        self.mode.configure(state="disabled")
         self.btn_clear.configure(state="disabled")
         self._enable_export(False)
         self._btn_search_style = show_cancel(self.btn_search, self._cancel)
@@ -399,9 +465,12 @@ class SearchFrame(ctk.CTkFrame):
                 on_cancel=finish(cancelled=True),
                 on_session_lost=finish(session_lost=True),
                 on_drivers=(lambda _lookup: None) if partial_lookup else self._set_drivers,
+                on_ctes=self._add_cte_rows,
+                on_unavailable=lambda state: self._finish(query, retry=retry, unavailable=state),
             ),
             relogin=self._relogin,
             drivers=self._drivers if retry else None,
+            ctes=ctes,
         )
         threading.Thread(target=worker.run, daemon=True).start()
 
@@ -427,14 +496,24 @@ class SearchFrame(ctk.CTkFrame):
         self.lbl_sheet.configure(text=f" {text}", text_color=color, image=get_icon("cloud", 14, color))
         self.lbl_sheet.pack(side="right", before=self.chips)
 
+    def _add_cte_rows(self, invoices: list[int], missing: list[dict]) -> None:
+        """Search by CT-e, before the first invoice: the CT-es without invoices go to the table at once."""
+        if invoices:
+            set_message(self.lbl_progress, f"Consultando {len(invoices)} NF-e(s) no portal…")
+        for row in missing:
+            self._results[row_key(row)] = row
+            if visible_rows([row], self._chip, self._cte, self._driver):
+                self.table.append(row, self._multiplicity)
+        self._schedule_counts()
+
     def _add_row(self, r: dict, prog: float, current: int, total: int, elapsed: float) -> None:
         self.progressbar.set(prog)
         self._elapsed = self._elapsed_before + elapsed
         m, s = divmod(int(self._elapsed), 60)
         set_message(self.lbl_progress, f"NF-e {r['NF-e']}  ({current}/{total})  {m:02d}:{s:02d}")
 
-        retried = r["NF-e"] in self._results
-        self._results[r["NF-e"]] = r
+        retried = row_key(r) in self._results
+        self._results[row_key(r)] = r
         multiplicity = cte_multiplicity(self._rows())
         # Rewrite the CT-e column only when a "×N" mark changed, not for every new CT-e seen once.
         repeated = {cte: n for cte, n in multiplicity.items() if n > 1}
@@ -449,15 +528,23 @@ class SearchFrame(ctk.CTkFrame):
         elif matches:
             self.table.append(r, multiplicity)
         if shared_cte:
-            self.table.refresh_multiplicity(multiplicity, self._results)
+            self.table.refresh_multiplicity(multiplicity, self._rows())
         self._schedule_counts()
 
-    def _finish(self, query: str, retry: bool, cancelled: bool = False, session_lost: bool = False) -> None:
+    def _finish(
+        self, query: str, retry: bool, cancelled: bool = False, session_lost: bool = False,
+        unavailable: str | None = None,
+    ) -> None:
         self._searching = False
         restore_button(self.btn_search, self._btn_search_style)
         self.btn_search.configure(state="normal")
         self.btn_clear.configure(state="normal")
+        self.mode.configure(state="normal")
         self._retry_banner.hide()
+        if unavailable is not None:  # search by CT-e without the sheet (R24): nothing was searched
+            set_message(self.lbl_progress, "Busca por CT-e indisponível.", Tone.WARNING)
+            self._conn_banner.show(Tone.WARNING, cte_unavailable_text(unavailable), icon="cloud")
+            return
 
         failures = self._failures()
         if session_lost:
@@ -466,7 +553,10 @@ class SearchFrame(ctk.CTkFrame):
             set_message(self.lbl_progress, "Busca cancelada.")
         else:
             self.progressbar.set(1)
-            set_message(self.lbl_progress, status_text(len(self._results), len(failures), self._elapsed))
+            ctes = len(self._ctes) if self._ctes is not None else None
+            set_message(
+                self.lbl_progress, status_text(self._invoice_count(), len(failures), self._elapsed, ctes=ctes),
+            )
 
         self._update_counts()
         if self._cte is not None:
@@ -518,7 +608,7 @@ class SearchFrame(ctk.CTkFrame):
                 return
             filename = export_by_driver(rows)
         else:
-            filename = export_excel(self._rows())
+            filename = export_excel(self._rows(), ctes=self._ctes)
         set_message(self.lbl_progress, f"Salvo: {filename}", Tone.OK)
 
     # ------------------------------------------------------------------
@@ -529,6 +619,8 @@ class SearchFrame(ctk.CTkFrame):
         text = " ".join(query.split())  # a pasted Excel column becomes one line
         if len(text) > _HISTORY_QUERY_CHARS:
             text = text[:_HISTORY_QUERY_CHARS - 1] + "…"
+        if self._ctes is not None:
+            text = f"CT-e {text}"
         count = len(self._results)
         label = f"{hour}  ·  {text}  ({count} {'item' if count == 1 else 'itens'})"
         failures = len(self._failures())
@@ -544,7 +636,10 @@ class SearchFrame(ctk.CTkFrame):
             self._hist.refresh()
             return
         hour = datetime.now().strftime("%H:%M")
-        entry = {"hour": hour, "query": query, "results": self._rows(), "drivers": self._drivers}
+        entry = {
+            "hour": hour, "query": query, "results": self._rows(), "drivers": self._drivers, "mode": self._mode,
+            "ctes": self._ctes,
+        }
         entry["label"] = self._history_label(hour, query)
         self._current_entry = entry
         self._hist.add(entry)
@@ -554,10 +649,11 @@ class SearchFrame(ctk.CTkFrame):
             return
         self.entry_query.delete(0, "end")
         self.entry_query.insert(0, entry["query"])
-        self._on_query_change()
+        self._apply_mode(entry["mode"])
 
         self._reset_view()
-        self._results = {r["NF-e"]: r for r in entry["results"]}
+        self._ctes = entry["ctes"]
+        self._results = {row_key(r): r for r in entry["results"]}
         self._multiplicity = cte_multiplicity(self._rows())
         self._drivers = entry["drivers"]
         self._show_sheet_status()

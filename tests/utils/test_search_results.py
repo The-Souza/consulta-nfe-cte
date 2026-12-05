@@ -11,9 +11,11 @@ from utils.search_results import (
     cte_counts,
     cte_invoices,
     cte_multiplicity,
+    cte_unavailable_text,
     driver_filter_text,
     driver_groups,
     missing_cte_rows,
+    row_key,
     status_text,
     visible_rows,
 )
@@ -315,3 +317,39 @@ def test_no_driver_filter_leaves_out_the_missing_cte_rows():
 )
 def test_status_text(total, failures, elapsed, expected):
     assert status_text(total, failures, elapsed) == expected
+
+
+@pytest.mark.parametrize(
+    ("ctes", "total", "expected"),
+    [
+        (3, 8, "Consulta concluída · 3 CT-es · 8 NF-es · 00:06"),
+        (1, 1, "Consulta concluída · 1 CT-e · 1 NF-e · 00:06"),
+        (2, 0, "Consulta concluída · 2 CT-es · 0 NF-es · 00:06"),
+    ],
+)
+def test_status_text_of_a_cte_query_counts_the_ctes_and_the_invoices(ctes, total, expected):
+    assert status_text(total, 0, 6, ctes=ctes) == expected
+
+
+# row keys ---------------------------------------------------------------------------
+
+def test_an_invoice_row_is_keyed_by_its_invoice():
+    assert row_key(row(4516661, cte="25000")) == 4516661
+
+
+def test_rows_of_ctes_without_invoices_get_a_key_of_their_own():
+    rows = missing_cte_rows([31337, 25440], FOUND, {25440: Delivery("Paulo", D12)})
+
+    assert [row_key(r) for r in rows] == ["cte:31337", "cte:25440"]
+
+
+# CT-e query without the sheet (R24) -------------------------------------------------
+
+def test_cte_unavailable_text():
+    assert cte_unavailable_text("off") == (
+        "A busca por CT-e precisa da planilha de entregas, que não está configurada. A busca por NF-e continua "
+        "funcionando."
+    )
+    assert cte_unavailable_text("failed") == (
+        "Não foi possível ler a planilha de entregas. Tente de novo em instantes ou busque por NF-e."
+    )
