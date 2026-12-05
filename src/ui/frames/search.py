@@ -382,7 +382,8 @@ class SearchFrame(ctk.CTkFrame):
         self._on_query_change()
 
     def _on_mode(self, mode: str) -> None:
-        """Switching mode keeps the text (it may have been typed in the wrong mode) and clears the results."""
+        """Switching mode keeps the text (it may have been typed in the wrong mode) and clears the results.
+        The focus stays where it was: an empty field shows the example of the mode picked."""
         if mode == self._mode:
             return
         self._apply_mode(mode)
@@ -391,7 +392,6 @@ class SearchFrame(ctk.CTkFrame):
         set_message(self.lbl_progress, "")
         self.progressbar.set(0)
         self._enable_export(False)
-        self.entry_query.focus()
 
     def _on_query_change(self, _event=None) -> None:
         text = self.entry_query.get()
