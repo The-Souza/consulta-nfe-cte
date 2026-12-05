@@ -372,11 +372,15 @@ def test_invoices_by_cte_leaves_out_a_cte_outside_the_sheet(configured):
 
 
 @responses.activate
-def test_invoices_by_cte_skips_the_load_row_without_invoice(configured):
-    # A load issued with a single XML has a row with the CT-e and no NF-e: there is nothing to look up
-    _serve([_row(None, "Paulo", cte=25440), _row(7, "Paulo", cte=25441)])
+def test_invoices_by_cte_keeps_apart_a_cte_with_only_the_load_row(configured):
+    # A load issued with a single XML has a row with the CT-e and no NF-e: the CT-e is in the sheet, with its
+    # driver and date, but there is no invoice to look up
+    _serve([_row(None, "Paulo", "2026-10-21", cte=25440), _row(7, "Paulo", cte=25441), _row(None, "Paulo", cte=25441)])
 
-    assert get_invoices_by_cte([25440, 25441]).invoices == {25441: {7: Delivery("Paulo", date(2026, 11, 12))}}
+    lookup = get_invoices_by_cte([25440, 25441])
+
+    assert lookup.invoices == {25441: {7: Delivery("Paulo", date(2026, 11, 12))}}
+    assert lookup.without_invoices == {25440: Delivery("Paulo", date(2026, 10, 21))}
 
 
 @responses.activate

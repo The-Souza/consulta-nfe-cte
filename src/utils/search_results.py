@@ -1,7 +1,7 @@
 """Filters, counts and texts of the search screen, kept out of the UI so they can be tested.
 
 A result row is the dict built by the search worker: {"NF-e", "CT-e", "Imagem", "Status", "Motorista", "Entrega"}.
-In a search by CT-e, a CT-e outside the sheet has a row of its own, with no invoice ("NF-e" is "-").
+In a search by CT-e, a CT-e with no invoice in the sheet has a row of its own ("NF-e" is "-").
 """
 
 from collections import Counter, defaultdict
@@ -9,7 +9,15 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable, Iterable, Mapping
 
-from utils.status import CONNECTION_FAILED, CTE_NOT_IN_SHEET, SEARCH_NO_CTE, SEARCH_NOT_FOUND, SEARCH_OK
+from drivers import Delivery
+from utils.status import (
+    CONNECTION_FAILED,
+    CTE_NOT_IN_SHEET,
+    CTE_WITHOUT_INVOICES,
+    SEARCH_NO_CTE,
+    SEARCH_NOT_FOUND,
+    SEARCH_OK,
+)
 
 Row = dict
 _NO_CTE = ("-", "")
@@ -97,18 +105,27 @@ def cte_invoices(ctes: list[int], found: Mapping[int, Iterable[int]]) -> list[in
     return list(invoices)
 
 
-def missing_cte_rows(ctes: list[int], found: Mapping[int, Iterable[int]]) -> list[Row]:
-    """One row per CT-e of the query without invoices in the sheet, in the query order."""
-    return [
-        {"NF-e": "-", "CT-e": str(cte), "Imagem": "-", "Status": CTE_NOT_IN_SHEET, "Motorista": NO_DRIVER,
-         "Entrega": None}
-        for cte in ctes if cte not in found
-    ]
+def missing_cte_rows(ctes: list[int], found: Mapping[int, Iterable[int]],
+                     loads: Mapping[int, Delivery] | None = None) -> list[Row]:
+    """One row per CT-e of the query without invoices, in the query order. A CT-e in `loads` is in the sheet
+    with only the row of its load (issued with a single XML): it shows that row's driver and date."""
+    loads = loads or {}
+    rows = []
+    for cte in ctes:
+        if cte in found:
+            continue
+        load = loads.get(cte)
+        rows.append({
+            "NF-e": "-", "CT-e": str(cte), "Imagem": "-",
+            "Status": CTE_WITHOUT_INVOICES if load else CTE_NOT_IN_SHEET,
+            "Motorista": load.driver if load else NO_DRIVER, "Entrega": load.date if load else None,
+        })
+    return rows
 
 
 def _invoices_only(rows: list[Row]) -> list[Row]:
-    """Without the rows of CT-es outside the sheet: they are no invoice of their CT-e nor of any driver."""
-    return [r for r in rows if r["Status"] != CTE_NOT_IN_SHEET]
+    """Without the rows of CT-es with no invoice: they are no invoice of their CT-e nor of any driver."""
+    return [r for r in rows if r["Status"] not in (CTE_NOT_IN_SHEET, CTE_WITHOUT_INVOICES)]
 
 
 def _count(n: int, singular: str, plural: str) -> str:

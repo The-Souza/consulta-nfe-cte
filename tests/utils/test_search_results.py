@@ -17,9 +17,11 @@ from utils.search_results import (
     status_text,
     visible_rows,
 )
+from drivers import Delivery
 from utils.status import (
     CONNECTION_FAILED,
     CTE_NOT_IN_SHEET,
+    CTE_WITHOUT_INVOICES,
     SEARCH_NO_CTE,
     SEARCH_NOT_FOUND,
     SEARCH_OK,
@@ -247,6 +249,29 @@ def test_missing_cte_rows_one_per_cte_outside_the_sheet_in_query_order():
 
 def test_missing_cte_rows_without_missing_cte():
     assert missing_cte_rows([25000], FOUND) == []
+
+
+def test_a_cte_with_only_the_load_row_is_in_the_sheet_without_invoices():
+    loads = {25440: Delivery("Paulo", D12)}
+
+    rows = missing_cte_rows([25440, 31337], FOUND, loads)
+
+    assert rows[0] == {"NF-e": "-", "CT-e": "25440", "Imagem": "-", "Status": CTE_WITHOUT_INVOICES,
+                       "Motorista": "Paulo", "Entrega": D12}
+    assert rows[1]["Status"] == CTE_NOT_IN_SHEET
+
+
+def test_cte_without_invoices_label_and_tone():
+    assert CTE_WITHOUT_INVOICES == "CT-e sem NF-e na planilha"
+    assert search_tone(CTE_WITHOUT_INVOICES) is Tone.WARNING
+
+
+def test_a_cte_without_invoices_is_no_invoice_of_its_driver():
+    rows = [row(10, cte="25000", driver="Ana"), *missing_cte_rows([25440], FOUND, {25440: Delivery("Ana", D12)})]
+
+    assert driver_groups(rows) == [DriverGroup("Ana", 1, [])]
+    assert nfes(visible_rows(rows, "all", driver="Ana")) == [10]
+    assert cte_counts(rows) == [("25000", 1)]
 
 
 def test_cte_not_in_sheet_label_and_tone():

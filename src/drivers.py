@@ -1,7 +1,7 @@
 """Driver and delivery date lookup from the Supabase entregas table (read-only)."""
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Callable, Iterable, Literal, TypeVar
 
@@ -38,6 +38,8 @@ class CteLookup:
     invoices: dict[int, dict[int, Delivery]]  # CT-e -> its NF-es in ascending order -> driver and date
     updated_at: datetime | None
     state: Literal["off", "ok", "failed"]
+    # CT-es in the sheet with only the row of a load issued with a single XML: no invoice, but a driver and date
+    without_invoices: dict[int, Delivery] = field(default_factory=dict)
 
 
 def get_drivers(nfes: Iterable[int], session: requests.Session | None = None) -> DriverLookup:
@@ -77,26 +79,26 @@ def get_drivers_by_cte(ctes: Iterable[int], session: requests.Session | None = N
 
 
 def get_invoices_by_cte(ctes: Iterable[int], session: requests.Session | None = None) -> CteLookup:
-    """The invoices of each CT-e, with driver and date, for the search by CT-e (D8). A CT-e outside the sheet,
-    or with only the row of a load without invoices, is left out. Never raises, as get_drivers."""
+    """The invoices of each CT-e, with driver and date, for the search by CT-e (D8). A CT-e outside the sheet is
+    left out; one with only the row of its load goes to `without_invoices`. Never raises, as get_drivers."""
     if not (SUPABASE_URL and SUPABASE_ANON_KEY):
         return CteLookup({}, None, "off")
     wanted = sorted(set(ctes))
     if not wanted:
         return CteLookup({}, None, "ok")
 
-    def read(http: requests.Session) -> tuple[dict[int, dict[int, Delivery]], datetime | None]:
+    def read(http: requests.Session) -> CteLookup:
+        rows = _read_batches(http, "cte", wanted, CTE_BATCH_SIZE)
         found: dict[int, dict[int, Delivery]] = {}
-        rows = [row for row in _read_batches(http, "cte", wanted, CTE_BATCH_SIZE) if row["nfe"] is not None]
-        for row in sorted(rows, key=lambda row: int(row["nfe"])):
+        for row in sorted((row for row in rows if row["nfe"] is not None), key=lambda row: int(row["nfe"])):
             found.setdefault(int(row["cte"]), {})[int(row["nfe"])] = _delivery(row)
-        return found, _read_updated_at(http)
+        loads: dict[int, Delivery] = {}
+        for row in rows:
+            if row["nfe"] is None and int(row["cte"]) not in found:
+                loads.setdefault(int(row["cte"]), _delivery(row))
+        return CteLookup(found, _read_updated_at(http), "ok", loads)
 
-    result = _read_safely(read, session)
-    if result is None:
-        return CteLookup({}, None, "failed")
-    invoices, updated_at = result
-    return CteLookup(invoices, updated_at, "ok")
+    return _read_safely(read, session) or CteLookup({}, None, "failed")
 
 
 def sheet_status(lookup: DriverLookup | None, now: datetime) -> tuple[str, bool] | None:
