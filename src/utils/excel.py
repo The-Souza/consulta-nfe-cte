@@ -41,10 +41,18 @@ def cte_summary(results: list[dict]) -> list[dict]:
     return [{"CT-e": cte, "NF-es": count} for cte, count in cte_counts(results)]
 
 
-def export_excel(results: list[dict]) -> str:
-    # Named after the invoices: the row of a CT-e outside the sheet has none ("-")
+def _query_filename(results: list[dict], ctes: list[int] | None) -> str:
+    """A search by CT-e is named after its lowest and highest CT-e; one by NF-e, after its first and last
+    invoice (the row of a CT-e without invoices has none: "-")."""
+    if ctes:
+        low, high = min(ctes), max(ctes)
+        return f"consulta_cte_{low}.xlsx" if low == high else f"consulta_cte_{low}_{high}.xlsx"
     invoices = [r["NF-e"] for r in results if isinstance(r["NF-e"], int)] or [r["NF-e"] for r in results]
-    filename = f"consulta_nfe_{invoices[0]}_{invoices[-1]}.xlsx"
+    return f"consulta_nfe_{invoices[0]}_{invoices[-1]}.xlsx"
+
+
+def export_excel(results: list[dict], ctes: list[int] | None = None) -> str:
+    filename = _query_filename(results, ctes)
     with pd.ExcelWriter(filename) as writer:
         pd.DataFrame(build_rows(results)).to_excel(writer, sheet_name="Consulta", index=False)
         pd.DataFrame(cte_summary(results), columns=_SUMMARY_COLUMNS).to_excel(

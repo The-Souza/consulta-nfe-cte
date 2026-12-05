@@ -1,12 +1,21 @@
 import threading
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
 import api
-from drivers import Delivery, DriverLookup
+from drivers import CteLookup, Delivery, DriverLookup
 from ui.workers.search import BRAKE_SECONDS, SearchCallbacks, SearchWorker
-from utils.status import CONNECTION_FAILED, SEARCH_NO_CTE, SEARCH_NOT_FOUND, SEARCH_OK, Tone, search_tone
+from utils.status import (
+    CONNECTION_FAILED,
+    CTE_NOT_IN_SHEET,
+    CTE_WITHOUT_INVOICES,
+    SEARCH_NO_CTE,
+    SEARCH_NOT_FOUND,
+    SEARCH_OK,
+    Tone,
+    search_tone,
+)
 
 OK = ("123", SEARCH_OK, "Sim")
 NO_CTE = ("-", SEARCH_NO_CTE, "Não")
@@ -38,10 +47,12 @@ class Run:
 
     def __init__(
         self, script, *, relogin=lambda: None, stop=None, wait=None, warm_up=None,
-        drivers=None, lookup=OFF, by_cte=None, get_drivers=None,
+        drivers=None, lookup=OFF, by_cte=None, get_drivers=None, ctes=None, cte_lookup=None,
+        get_invoices_by_cte=None,
     ):
         self.events: list[tuple] = []
         self.rows: list[dict] = []
+        self.elapsed: list[float] = []
         self.waits: list[float] = []
         self.warmed: list[int] = []
         self.driver_reads: list[tuple[list[int], int]] = []  # invoices read, invoices queried before it
@@ -58,6 +69,12 @@ class Run:
             self.cte_reads.append(set(ctes))
             return by_cte or DriverLookup({}, None, "ok")
 
+        self.invoice_reads: list[tuple[list[int], int]] = []  # CT-es read, invoices queried before it
+
+        def recorded_get_invoices_by_cte(wanted):
+            self.invoice_reads.append((list(wanted), len(self.get_invoice.calls)))
+            return cte_lookup
+
         callbacks = SearchCallbacks(
             on_row=self._on_row,
             on_notice=lambda text: self.events.append(("notice", text)),
@@ -65,10 +82,14 @@ class Run:
             on_cancel=lambda: self.events.append(("cancel",)),
             on_session_lost=lambda: self.events.append(("lost",)),
             on_drivers=self.drivers_seen.append,
+            on_ctes=lambda invoices, missing: self.events.append(("ctes", invoices, missing)),
+            on_unavailable=lambda state: self.events.append(("unavailable", state)),
         )
         SearchWorker(
             session=None,
-            invoices=list(script),
+            invoices=[] if ctes is not None else list(script),
+            ctes=ctes,
+            get_invoices_by_cte=get_invoices_by_cte or recorded_get_invoices_by_cte,
             stop_event=stop or threading.Event(),
             after_fn=lambda _delay, fn, *args: fn(*args),
             callbacks=callbacks,
@@ -83,6 +104,7 @@ class Run:
         ).run()
 
     def _on_row(self, row, prog, current, total, elapsed):
+        self.elapsed.append(elapsed)
         self.rows.append(row)
         self.events.append(("row", row["NF-e"], row["Status"]))
 
@@ -295,6 +317,115 @@ def test_cancel_before_the_search_still_reports_the_lookup():
 
     assert run.drivers_seen == [LOOKUP]
     assert run.events == [("cancel",)]
+
+
+# search by CT-e (R21, R24) ----------------------------------------------------------
+
+D12, D13 = date(2026, 11, 12), date(2026, 11, 13)
+CTE_LOOKUP = CteLookup(
+    {25000: {10: Delivery("Ana", D12), 30: Delivery("Ana", D12)}, 25001: {20: Delivery("Bia", D13)}},
+    datetime(2026, 12, 5, 14, 20), "ok", {25440: Delivery("Paulo", D12)},
+)
+CTE_SCRIPT = {10: [OK], 30: [OK], 20: [NO_CTE]}
+
+
+def test_cte_mode_reads_the_sheet_before_the_portal_and_queries_in_cte_order():
+    run = Run(CTE_SCRIPT, ctes=[25001, 25000], cte_lookup=CTE_LOOKUP)
+
+    assert run.invoice_reads == [([25001, 25000], 0)]
+    assert run.get_invoice.calls == [20, 10, 30]
+    assert run.last == ("done", [])
+
+
+def test_cte_mode_reports_the_invoices_and_the_ctes_without_invoices_before_the_first_invoice():
+    run = Run(CTE_SCRIPT, ctes=[31337, 25000, 25440], cte_lookup=CTE_LOOKUP)
+
+    kind, invoices, missing = run.events[0]
+    assert (kind, invoices) == ("ctes", [10, 30])
+    assert [(r["CT-e"], r["Status"], r["Motorista"]) for r in missing] == [
+        ("31337", CTE_NOT_IN_SHEET, ""), ("25440", CTE_WITHOUT_INVOICES, "Paulo"),
+    ]
+
+
+def test_cte_mode_rows_carry_the_driver_and_date_of_the_sheet():
+    run = Run(CTE_SCRIPT, ctes=[25001, 25000], cte_lookup=CTE_LOOKUP)
+
+    assert [(r["NF-e"], r["Motorista"], r["Entrega"]) for r in run.rows] == [
+        (20, "Bia", D13), (10, "Ana", D12), (30, "Ana", D12),
+    ]
+
+
+def test_cte_mode_reports_the_sheet_as_the_driver_lookup():
+    run = Run(CTE_SCRIPT, ctes=[25001], cte_lookup=CTE_LOOKUP)
+
+    assert run.drivers_seen == [DriverLookup(
+        {10: Delivery("Ana", D12), 30: Delivery("Ana", D12), 20: Delivery("Bia", D13)},
+        datetime(2026, 12, 5, 14, 20), "ok",
+    )]
+    assert run.driver_reads == []
+
+
+def test_cte_mode_with_no_invoice_to_query_finishes_without_the_portal():
+    run = Run({}, ctes=[31337], cte_lookup=CTE_LOOKUP)
+
+    assert run.events[1:] == [("done", [])]
+    assert run.get_invoice.calls == []
+    assert run.warmed == []
+
+
+@pytest.mark.parametrize("state", ["off", "failed"])
+def test_cte_mode_stops_with_the_reason_when_supabase_is_off_or_failed(state):
+    run = Run(CTE_SCRIPT, ctes=[25000], cte_lookup=CteLookup({}, None, state))
+
+    assert run.events == [("unavailable", state)]
+    assert run.get_invoice.calls == []
+
+
+def test_cte_mode_unexpected_error_in_the_read_is_a_failed_sheet():
+    def broken(ctes):
+        raise AttributeError("unexpected")
+
+    run = Run(CTE_SCRIPT, ctes=[25000], get_invoices_by_cte=broken)
+
+    assert run.events == [("unavailable", "failed")]
+
+
+def test_cte_mode_cancel_while_supabase_is_slow_cancels_without_waiting():
+    stop = threading.Event()
+    release = threading.Event()
+
+    def slow(ctes):
+        stop.set()
+        release.wait(5)
+        return CTE_LOOKUP
+
+    try:
+        run = Run(CTE_SCRIPT, ctes=[25000], stop=stop, get_invoices_by_cte=slow)
+    finally:
+        release.set()
+
+    assert run.events == [("cancel",)]
+    assert run.get_invoice.calls == []
+
+
+def test_cte_mode_time_counts_the_sheet_read(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr("ui.workers.search.time.time", lambda: clock[0])
+
+    def slow_sheet(ctes):
+        clock[0] += 8  # the sheet takes 8 s to answer
+        return CTE_LOOKUP
+
+    run = Run({20: [OK]}, ctes=[25001], get_invoices_by_cte=slow_sheet)
+
+    assert run.elapsed == [8]
+
+
+def test_invoice_mode_does_not_read_by_cte():
+    run = Run({1: [OK]})
+
+    assert run.invoice_reads == []
+    assert all(e[0] != "ctes" for e in run.events)
 
 
 # brake ----------------------------------------------------------------------------

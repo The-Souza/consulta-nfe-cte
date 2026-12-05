@@ -6,6 +6,7 @@ import customtkinter as ctk
 
 from ui import theme
 from ui.widgets.scrollbar import hide_when_idle
+from utils.search_results import row_key
 from utils.status import Tone, search_tone
 
 STYLE = "Canhotos.Treeview"
@@ -20,9 +21,9 @@ _COLUMNS: list[Column] = [
     ("nfe",      "NF-E",      104, "w",      False),
     ("cte",      "CT-E",      124, "w",      False),
     ("image",    "IMAGEM",    84,  "w",      False),
-    ("driver",   "MOTORISTA", 180, "w",      True),
+    ("driver",   "MOTORISTA", 140, "w",      True),  # stretches: gives the status room at the smallest window
     ("delivery", "ENTREGA",   92,  "w",      False),
-    ("status",   "STATUS",    190, "w",      False),
+    ("status",   "STATUS",    230, "w",      False),  # fits "CT-e não encontrado na planilha"
 ]
 
 
@@ -73,7 +74,8 @@ def _cte_text(cte: str, multiplicity: dict[str, int]) -> str:
 
 class ResultsTable(ctk.CTkFrame):
     """Search results in a ttk.Treeview: fast with hundreds of rows, and a row can be updated in
-    place (its iid is the NF-e). The whole row is drawn in the status color, except OK rows."""
+    place (its iid is the row_key: the NF-e, or the CT-e of a row without invoices). The whole row is
+    drawn in the status color, except OK rows."""
 
     def __init__(self, parent):
         super().__init__(parent, fg_color=theme.SURFACE, corner_radius=0)
@@ -118,7 +120,9 @@ class ResultsTable(ctk.CTkFrame):
 
     def _values(self, number: int, row: dict, multiplicity: dict[str, int]) -> tuple:
         return (
-            number, row["NF-e"], _cte_text(row["CT-e"], multiplicity), _image_text(row.get("Imagem")),
+            number,
+            row["NF-e"] if isinstance(row["NF-e"], int) else _DASH,  # a CT-e without invoices has none
+            _cte_text(row["CT-e"], multiplicity), _image_text(row.get("Imagem")),
             row["Motorista"] or _DASH, _delivery_text(row["Entrega"]), row["Status"],
         )
 
@@ -144,24 +148,25 @@ class ResultsTable(ctk.CTkFrame):
 
     def update_row(self, row: dict, multiplicity: dict[str, int]) -> bool:
         """Update a row on screen in place. False when the row is not shown (filtered out)."""
-        iid = str(row["NF-e"])
+        iid = str(row_key(row))
         if not self._tree.exists(iid):
             return False
         index = self._tree.index(iid)
         self._tree.item(iid, values=self._values(index + 1, row, multiplicity), tags=self._tags(index, row))
         return True
 
-    def refresh_multiplicity(self, multiplicity: dict[str, int], rows: dict[int, dict]) -> None:
+    def refresh_multiplicity(self, multiplicity: dict[str, int], rows: list[dict]) -> None:
         """Rewrite only the CT-e column, after a new row changed how many share a CT-e."""
+        by_iid = {str(row_key(row)): row for row in rows}
         for iid in self._tree.get_children():
-            self._tree.set(iid, "cte", _cte_text(rows[int(iid)]["CT-e"], multiplicity))
+            self._tree.set(iid, "cte", _cte_text(by_iid[iid]["CT-e"], multiplicity))
 
     def clear(self) -> None:
         self.show([], {}, "")
 
     def _insert(self, index: int, row: dict, multiplicity: dict[str, int]) -> None:
         self._tree.insert(
-            "", "end", iid=str(row["NF-e"]), values=self._values(index + 1, row, multiplicity),
+            "", "end", iid=str(row_key(row)), values=self._values(index + 1, row, multiplicity),
             tags=self._tags(index, row),
         )
 

@@ -132,9 +132,29 @@ def _count(n: int, singular: str, plural: str) -> str:
     return f"{n:,}".replace(",", ".") + " " + (singular if n == 1 else plural)
 
 
-def status_text(total: int, failures: int, elapsed: float) -> str:
+def row_key(row: Row) -> int | str:
+    """The invoice of the row; a CT-e without invoices has none ("-"), so it is keyed by its CT-e."""
+    return row["NF-e"] if isinstance(row["NF-e"], int) else f"cte:{row['CT-e']}"
+
+
+_CTE_UNAVAILABLE = {
+    "off": "A busca por CT-e precisa da planilha de entregas, que não está configurada. A busca por NF-e continua "
+           "funcionando.",
+    "failed": "Não foi possível ler a planilha de entregas. Tente de novo em instantes ou busque por NF-e.",
+}
+
+
+def cte_unavailable_text(state: str) -> str:
+    """Why a search by CT-e could not run (R24): the sheet is off or could not be read."""
+    return _CTE_UNAVAILABLE[state]
+
+
+def status_text(total: int, failures: int, elapsed: float, ctes: int | None = None) -> str:
+    """`total` counts the invoices only; a search by CT-e also says how many CT-es it looked for."""
     minutes, seconds = divmod(int(elapsed), 60)
     parts = ["Consulta concluída", _count(total, "NF-e", "NF-es")]
+    if ctes is not None:
+        parts.insert(1, _count(ctes, "CT-e", "CT-es"))
     if failures:
         parts.append(f"{failures} com falha")
     parts.append(f"{minutes:02d}:{seconds:02d}")
