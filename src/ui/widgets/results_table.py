@@ -74,7 +74,8 @@ def _cte_text(cte: str, multiplicity: dict[str, int]) -> str:
 
 class ResultsTable(ctk.CTkFrame):
     """Search results in a ttk.Treeview: fast with hundreds of rows, and a row can be updated in
-    place (its iid is the row_key: the NF-e, or the CT-e of a row without invoices). The whole row is drawn in the status color, except OK rows."""
+    place (its iid is the row_key: the NF-e, or the CT-e of a row without invoices). The whole row is
+    drawn in the status color, except OK rows."""
 
     def __init__(self, parent):
         super().__init__(parent, fg_color=theme.SURFACE, corner_radius=0)
@@ -119,7 +120,9 @@ class ResultsTable(ctk.CTkFrame):
 
     def _values(self, number: int, row: dict, multiplicity: dict[str, int]) -> tuple:
         return (
-            number, row["NF-e"] if isinstance(row["NF-e"], int) else _DASH, _cte_text(row["CT-e"], multiplicity), _image_text(row.get("Imagem")),
+            number,
+            row["NF-e"] if isinstance(row["NF-e"], int) else _DASH,  # a CT-e without invoices has none
+            _cte_text(row["CT-e"], multiplicity), _image_text(row.get("Imagem")),
             row["Motorista"] or _DASH, _delivery_text(row["Entrega"]), row["Status"],
         )
 
