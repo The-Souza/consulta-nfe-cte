@@ -38,6 +38,8 @@ def visible_rows(rows: list[Row], chip: str, cte: str | None = None, driver: str
     if cte is not None:
         return [r for r in rows if r["CT-e"] == cte]
     predicate = _PREDICATES[chip]
+    if driver is not None:
+        rows = _invoices_only(rows)  # as the side panel counts them: a CT-e outside the sheet has no driver
     return [r for r in rows if predicate(r) and (driver is None or r["Motorista"] == driver)]
 
 

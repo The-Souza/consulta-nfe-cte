@@ -271,6 +271,12 @@ def test_missing_cte_row_is_not_an_invoice_without_driver():
     assert driver_groups(MIXED) == [DriverGroup("Ana", 1, [])]
 
 
+def test_no_driver_filter_leaves_out_the_missing_cte_rows():
+    rows = [row(1), *missing_cte_rows([31337, 31338], FOUND)]
+
+    assert nfes(visible_rows(rows, "all", driver=NO_DRIVER)) == [1]
+
+
 # status text ------------------------------------------------------------------------
 
 @pytest.mark.parametrize(
