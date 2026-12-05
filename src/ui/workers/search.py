@@ -2,14 +2,17 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, TypeVar
 
 import api
 import drivers
-from drivers import DriverLookup
+from drivers import CteLookup, DriverLookup
+from utils.search_results import cte_invoices, missing_cte_rows
 from utils.status import CONNECTION_FAILED
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 BRAKE_AFTER = 3      # connection failures in a row before pausing
 BRAKE_SECONDS = 10
@@ -25,6 +28,10 @@ class SearchCallbacks:
     on_cancel: Callable[[], None]
     on_session_lost: Callable[[], None]
     on_drivers: Callable[[DriverLookup], None]  # before the first invoice, and again if the CT-e found more
+    # Search by CT-e, before the first invoice: the invoices to query and the rows of CT-es without invoices
+    on_ctes: Callable[[list[int], list[dict]], None] = lambda invoices, missing: None
+    # Search by CT-e without the sheet ("off" or "failed"): the search stops before the portal
+    on_unavailable: Callable[[str], None] = lambda state: None
 
 
 class SearchWorker:
@@ -47,6 +54,8 @@ class SearchWorker:
         drivers: DriverLookup | None = None,  # already read: a retry doesn't read Supabase again
         get_drivers: Callable[[list[int]], DriverLookup] = drivers.get_drivers,
         get_drivers_by_cte: Callable[[set[int]], DriverLookup] = drivers.get_drivers_by_cte,
+        ctes: list[int] | None = None,  # search by CT-e: the invoices come from the sheet
+        get_invoices_by_cte: Callable[[list[int]], CteLookup] = drivers.get_invoices_by_cte,
     ):
         self._session     = session
         self._invoices    = invoices
@@ -61,11 +70,15 @@ class SearchWorker:
         self._drivers     = drivers
         self._get_drivers = get_drivers
         self._get_drivers_by_cte = get_drivers_by_cte
+        self._ctes        = ctes
+        self._get_invoices_by_cte = get_invoices_by_cte
         self._rows: dict[int, dict] = {}  # latest row of each invoice of this run
         self._t0          = 0.0
 
     def run(self) -> None:
         try:
+            if self._ctes is not None and not self._resolve_ctes(self._ctes):
+                return
             failures = self._search()
         except api.Cancelled:
             self._after(0, self._cb.on_cancel)
@@ -74,11 +87,27 @@ class SearchWorker:
         else:
             self._after(0, self._cb.on_done, failures)
 
+    def _resolve_ctes(self, ctes: list[int]) -> bool:
+        """Reads the invoices of each CT-e from the sheet; without the sheet, reports why and stops."""
+        lookup = self._cancellable(lambda: self._get_invoices_by_cte(ctes), CteLookup({}, None, "failed"))
+        if lookup.state != "ok":
+            self._after(0, self._cb.on_unavailable, lookup.state)
+            return False
+        self._invoices = cte_invoices(ctes, lookup.invoices)
+        deliveries = {nfe: d for invoices in lookup.invoices.values() for nfe, d in invoices.items()}
+        self._drivers = DriverLookup(deliveries, lookup.updated_at, "ok")
+        self._after(0, self._cb.on_drivers, self._drivers)
+        missing = missing_cte_rows(ctes, lookup.invoices, lookup.without_invoices)
+        self._after(0, self._cb.on_ctes, list(self._invoices), missing)
+        return True
+
     def _search(self) -> list[int]:
         if not self._invoices:
             return []
         if self._drivers is None or self._drivers.state == "failed":  # a retry may find Supabase back
-            self._drivers = self._cancellable(lambda: self._get_drivers(self._invoices))
+            self._drivers = self._cancellable(
+                lambda: self._get_drivers(self._invoices), DriverLookup({}, None, "failed"),
+            )
             self._after(0, self._cb.on_drivers, self._drivers)
         try:
             self._warm_up(self._session, self._invoices[0])
@@ -104,7 +133,9 @@ class SearchWorker:
         if self._stop.is_set():
             raise api.Cancelled()
         ctes = {int(r["CT-e"]) for r in pending}
-        by_cte = self._cancellable(lambda: self._get_drivers_by_cte(ctes)).deliveries
+        by_cte = self._cancellable(
+            lambda: self._get_drivers_by_cte(ctes), DriverLookup({}, None, "failed"),
+        ).deliveries
         found: dict = {}
         total = len(self._invoices)
         for row in pending:
@@ -120,17 +151,18 @@ class SearchWorker:
             )
             self._after(0, self._cb.on_drivers, self._drivers)
 
-    def _cancellable(self, read: Callable[[], DriverLookup]) -> DriverLookup:
+    def _cancellable(self, read: Callable[[], T], failed: T) -> T:
         """Runs a Supabase read on its own thread so Cancelar answers at once, even while a request
-        waits for its timeout. A cancelled read is abandoned; its result is ignored."""
-        result: list[DriverLookup] = []
+        waits for its timeout. A cancelled read is abandoned; its result is ignored. An unexpected
+        error gives `failed`."""
+        result: list[T] = []
 
         def target() -> None:
             try:
                 result.append(read())
             except Exception:  # never leave the search without an answer
-                logger.warning("Unexpected error reading drivers", exc_info=True)
-                result.append(DriverLookup({}, None, "failed"))
+                logger.warning("Unexpected error reading the sheet", exc_info=True)
+                result.append(failed)
 
         thread = threading.Thread(target=target, daemon=True)
         thread.start()
