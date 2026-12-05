@@ -76,6 +76,7 @@ class SearchWorker:
         self._t0          = 0.0
 
     def run(self) -> None:
+        self._t0 = time.time()  # the time shown counts the sheet reads too, not only the portal
         try:
             if self._ctes is not None and not self._resolve_ctes(self._ctes):
                 return
@@ -114,7 +115,6 @@ class SearchWorker:
         except Exception:
             logger.debug("Warm-up failed", exc_info=True)
 
-        self._t0 = time.time()
         failures = self._pass(self._invoices)
         if failures:
             self._after(0, self._cb.on_notice, f"Tentando de novo {len(failures)} NF-e(s) com falha de conexão…")

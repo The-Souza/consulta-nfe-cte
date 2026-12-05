@@ -52,6 +52,7 @@ class Run:
     ):
         self.events: list[tuple] = []
         self.rows: list[dict] = []
+        self.elapsed: list[float] = []
         self.waits: list[float] = []
         self.warmed: list[int] = []
         self.driver_reads: list[tuple[list[int], int]] = []  # invoices read, invoices queried before it
@@ -103,6 +104,7 @@ class Run:
         ).run()
 
     def _on_row(self, row, prog, current, total, elapsed):
+        self.elapsed.append(elapsed)
         self.rows.append(row)
         self.events.append(("row", row["NF-e"], row["Status"]))
 
@@ -404,6 +406,19 @@ def test_cte_mode_cancel_while_supabase_is_slow_cancels_without_waiting():
 
     assert run.events == [("cancel",)]
     assert run.get_invoice.calls == []
+
+
+def test_cte_mode_time_counts_the_sheet_read(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr("ui.workers.search.time.time", lambda: clock[0])
+
+    def slow_sheet(ctes):
+        clock[0] += 8  # the sheet takes 8 s to answer
+        return CTE_LOOKUP
+
+    run = Run({20: [OK]}, ctes=[25001], get_invoices_by_cte=slow_sheet)
+
+    assert run.elapsed == [8]
 
 
 def test_invoice_mode_does_not_read_by_cte():
